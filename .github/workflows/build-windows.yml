@@ -1,0 +1,44 @@
+name: Build Windows Desktop App
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  test-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore Core & Tests
+        run: dotnet restore tests/FanCore.Tests/FanCore.Tests.csproj
+      - name: Run Unit Tests
+        run: dotnet test tests/FanCore.Tests/FanCore.Tests.csproj --no-restore --verbosity normal
+
+  build-windows:
+    needs: test-core
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish single-file Windows exe (framework-dependent)
+        run: >
+          dotnet publish src/FanCore.App/FanCore.App.csproj
+          -c Release
+          -r win-x64
+          --self-contained false
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish/win-x64
+      - name: Upload FanCore Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FanCore-win-x64
+          path: publish/win-x64/

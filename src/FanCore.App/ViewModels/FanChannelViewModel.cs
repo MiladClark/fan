@@ -1,0 +1,216 @@
+using System.Windows.Input;
+using FanCore.Core.Models;
+using FanCore.Core.Services;
+
+namespace FanCore.App.ViewModels;
+
+public sealed class FanChannelViewModel : ObservableObject
+{
+    private readonly Action<FanChannelViewModel>? _onConfigChanged;
+    private readonly Action<FanChannelViewModel>? _onCopyToGroup;
+
+    private bool _isAvailable;
+    private bool _isControllable;
+    private double? _rpm;
+    private double? _percent;
+    private double? _currentTempC;
+    private double? _targetPercent;
+    private bool _isFailSafeActive;
+    private string _statusBadge = "AUTO";
+
+    private FanControlMode _mode = FanControlMode.Auto;
+    private double _manualSpeedPercent = 40;
+    private SensorSource _sensorSource = SensorSource.Auto;
+    private SmartPreset _preset = SmartPreset.Balanced;
+    private double _hysteresisC = 3.0;
+    private double _responseSeconds = 1.5;
+    private List<CurvePoint> _curvePoints = new();
+
+    public string Id { get; }
+    public string Name { get; private set; }
+    public string ShortLabel { get; private set; }
+    public FanCategory Category { get; }
+    public int Index { get; }
+
+    public bool IsAvailable { get => _isAvailable; set => SetProperty(ref _isAvailable, value); }
+    public bool IsControllable { get => _isControllable; set => SetProperty(ref _isControllable, value); }
+    public double? Rpm { get => _rpm; set => SetProperty(ref _rpm, value); }
+    public double? Percent { get => _percent; set => SetProperty(ref _percent, value); }
+    public double? CurrentTempC { get => _currentTempC; set => SetProperty(ref _currentTempC, value); }
+    public double? TargetPercent { get => _targetPercent; set => SetProperty(ref _targetPercent, value); }
+    public bool IsFailSafeActive { get => _isFailSafeActive; set => SetProperty(ref _isFailSafeActive, value); }
+    public string StatusBadge { get => _statusBadge; set => SetProperty(ref _statusBadge, value); }
+
+    public FanControlMode Mode
+    {
+        get => _mode;
+        set
+        {
+            if (SetProperty(ref _mode, value))
+            {
+                OnPropertyChanged(nameof(IsAutoMode));
+                OnPropertyChanged(nameof(IsManualMode));
+                OnPropertyChanged(nameof(IsCurveMode));
+                _onConfigChanged?.Invoke(this);
+            }
+        }
+    }
+
+    public bool IsAutoMode
+    {
+        get => Mode == FanControlMode.Auto;
+        set { if (value) Mode = FanControlMode.Auto; }
+    }
+
+    public bool IsManualMode
+    {
+        get => Mode == FanControlMode.Manual;
+        set { if (value) Mode = FanControlMode.Manual; }
+    }
+
+    public bool IsCurveMode
+    {
+        get => Mode == FanControlMode.Curve;
+        set { if (value) Mode = FanControlMode.Curve; }
+    }
+
+    public double ManualSpeedPercent
+    {
+        get => _manualSpeedPercent;
+        set
+        {
+            var clamped = Math.Round(Math.Clamp(value, 0, 100), 0);
+            if (SetProperty(ref _manualSpeedPercent, clamped))
+                _onConfigChanged?.Invoke(this);
+        }
+    }
+
+    public SensorSource SensorSource
+    {
+        get => _sensorSource;
+        set
+        {
+            if (SetProperty(ref _sensorSource, value))
+                _onConfigChanged?.Invoke(this);
+        }
+    }
+
+    public SmartPreset Preset
+    {
+        get => _preset;
+        set => SetProperty(ref _preset, value);
+    }
+
+    public double HysteresisC
+    {
+        get => _hysteresisC;
+        set => SetProperty(ref _hysteresisC, Math.Clamp(value, 0, 15));
+    }
+
+    public double ResponseSeconds
+    {
+        get => _responseSeconds;
+        set => SetProperty(ref _responseSeconds, Math.Clamp(value, 0.2, 10.0));
+    }
+
+    public List<CurvePoint> CurvePoints
+    {
+        get => _curvePoints;
+        set
+        {
+            if (SetProperty(ref _curvePoints, FanCurveEngine.Normalize(value)))
+                _onConfigChanged?.Invoke(this);
+        }
+    }
+
+    public bool CanEdit => IsAvailable && IsControllable;
+    public ICommand ResetDefaultCommand { get; }
+    public ICommand CopyToGroupCommand { get; }
+    public ICommand ApplyCurveChangedCommand { get; }
+
+    public FanChannelViewModel(
+        FanChannelState state,
+        Action<FanChannelViewModel>? onConfigChanged = null,
+        Action<FanChannelViewModel>? onCopyToGroup = null)
+    {
+        Id = state.Id;
+        Name = state.Name;
+        ShortLabel = state.ShortLabel;
+        Category = state.Category;
+        Index = state.Index;
+        _onConfigChanged = onConfigChanged;
+        _onCopyToGroup = onCopyToGroup;
+        _curvePoints = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, state.Category);
+
+        UpdateFromState(state);
+
+        ResetDefaultCommand = new RelayCommand(() =>
+        {
+            Preset = SmartPreset.Balanced;
+            CurvePoints = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, Category);
+        });
+
+        CopyToGroupCommand = new RelayCommand(() => _onCopyToGroup?.Invoke(this));
+        ApplyCurveChangedCommand = new RelayCommand(() =>
+        {
+            Preset = SmartPreset.Custom;
+            _onConfigChanged?.Invoke(this);
+        });
+    }
+
+    public void UpdateFromState(FanChannelState state)
+    {
+        Name = state.Name;
+        ShortLabel = state.ShortLabel;
+        IsAvailable = state.IsAvailable;
+        IsControllable = state.IsControllable;
+        Rpm = state.Rpm;
+        Percent = state.Percent;
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(ShortLabel));
+        OnPropertyChanged(nameof(CanEdit));
+    }
+
+    public FanChannelConfig ToConfig() => new()
+    {
+        FanId = Id,
+        DisplayName = Name,
+        Mode = Mode,
+        ManualSpeedPercent = ManualSpeedPercent,
+        SensorSource = SensorSource,
+        Preset = Preset,
+        HysteresisC = HysteresisC,
+        ResponseSeconds = ResponseSeconds,
+        CurvePoints = CurvePoints.Select(p => p.Clone()).ToList()
+    };
+
+    public void ApplyConfig(FanChannelConfig config)
+    {
+        _preset = config.Preset;
+        _sensorSource = config.SensorSource;
+        _manualSpeedPercent = Math.Clamp(config.ManualSpeedPercent, 0, 100);
+        _hysteresisC = config.HysteresisC;
+        _responseSeconds = config.ResponseSeconds;
+        _curvePoints = FanCurveEngine.Normalize(config.CurvePoints);
+        _mode = config.Mode;
+
+        OnPropertyChanged(nameof(Preset));
+        OnPropertyChanged(nameof(SensorSource));
+        OnPropertyChanged(nameof(ManualSpeedPercent));
+        OnPropertyChanged(nameof(HysteresisC));
+        OnPropertyChanged(nameof(ResponseSeconds));
+        OnPropertyChanged(nameof(CurvePoints));
+        OnPropertyChanged(nameof(Mode));
+        OnPropertyChanged(nameof(IsAutoMode));
+        OnPropertyChanged(nameof(IsManualMode));
+        OnPropertyChanged(nameof(IsCurveMode));
+    }
+
+    public void ApplyPreset(SmartPreset preset)
+    {
+        if (!CanEdit) return;
+        Preset = preset;
+        Mode = FanControlMode.Curve;
+        CurvePoints = FanCurveEngine.CreatePresetCurve(preset, Category);
+    }
+}

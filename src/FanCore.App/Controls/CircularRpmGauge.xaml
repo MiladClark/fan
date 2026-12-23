@@ -1,0 +1,52 @@
+<UserControl x:Class="FanCore.App.Controls.CircularRpmGauge"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True">
+    <Viewbox Stretch="Uniform" MaxWidth="112" MaxHeight="112">
+        <Grid Width="108" Height="108">
+            <!-- Hairline background ring -->
+            <Ellipse Width="96" Height="96"
+                     Stroke="#E5E7EB" StrokeThickness="2"
+                     Fill="Transparent"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+            <!-- Active arc rendered via PathGeometry -->
+            <Path x:Name="ArcPath"
+                  Stroke="#18181B"
+                  StrokeThickness="2.5"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"
+                  Fill="Transparent" />
+
+            <!-- Center telemetry -->
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <TextBlock x:Name="RpmText"
+                           Text="0"
+                           FontSize="20"
+                           FontWeight="Light"
+                           Foreground="#111827"
+                           HorizontalAlignment="Center"
+                           Typography.NumeralAlignment="Tabular" />
+                <TextBlock Text="RPM"
+                           FontSize="8"
+                           FontWeight="Bold"
+                           Foreground="#9CA3AF"
+                           HorizontalAlignment="Center"
+                           Margin="0,-2,0,2" />
+                <TextBlock x:Name="LabelText"
+                           Text="FAN"
+                           FontSize="8.5"
+                           FontWeight="SemiBold"
+                           Foreground="#4B5563"
+                           HorizontalAlignment="Center" />
+                <TextBlock x:Name="PercentText"
+                           Text="0%"
+                           FontSize="9"
+                           FontWeight="SemiBold"
+                           Foreground="#2563EB"
+                           HorizontalAlignment="Center"
+                           Typography.NumeralAlignment="Tabular" />
+            </StackPanel>
+        </Grid>
+    </Viewbox>
+</UserControl>
