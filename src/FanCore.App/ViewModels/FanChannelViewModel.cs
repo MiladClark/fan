@@ -160,15 +160,23 @@ public sealed class FanChannelViewModel : ObservableObject
 
     public void UpdateFromState(FanChannelState state)
     {
-        Name = state.Name;
-        ShortLabel = state.ShortLabel;
+        var oldCanEdit = CanEdit;
+        if (!string.Equals(Name, state.Name, StringComparison.Ordinal))
+        {
+            Name = state.Name;
+            OnPropertyChanged(nameof(Name));
+        }
+        if (!string.Equals(ShortLabel, state.ShortLabel, StringComparison.Ordinal))
+        {
+            ShortLabel = state.ShortLabel;
+            OnPropertyChanged(nameof(ShortLabel));
+        }
         IsAvailable = state.IsAvailable;
         IsControllable = state.IsControllable;
-        Rpm = state.Rpm;
-        Percent = state.Percent;
-        OnPropertyChanged(nameof(Name));
-        OnPropertyChanged(nameof(ShortLabel));
-        OnPropertyChanged(nameof(CanEdit));
+        Rpm = state.Rpm.HasValue ? Math.Round(state.Rpm.Value, 0) : null;
+        Percent = state.Percent.HasValue ? Math.Round(state.Percent.Value, 0) : null;
+        if (oldCanEdit != CanEdit)
+            OnPropertyChanged(nameof(CanEdit));
     }
 
     public FanChannelConfig ToConfig() => new()
@@ -182,6 +190,22 @@ public sealed class FanChannelViewModel : ObservableObject
         HysteresisC = HysteresisC,
         ResponseSeconds = ResponseSeconds,
         CurvePoints = CurvePoints.Select(p => p.Clone()).ToList()
+    };
+
+    /// <summary>
+    /// Lightweight config view for periodic safety evaluation without cloning CurvePoints every tick.
+    /// </summary>
+    public FanChannelConfig ToConfigForTick() => new()
+    {
+        FanId = Id,
+        DisplayName = Name,
+        Mode = Mode,
+        ManualSpeedPercent = ManualSpeedPercent,
+        SensorSource = SensorSource,
+        Preset = Preset,
+        HysteresisC = HysteresisC,
+        ResponseSeconds = ResponseSeconds,
+        CurvePoints = _curvePoints
     };
 
     public void ApplyConfig(FanChannelConfig config)

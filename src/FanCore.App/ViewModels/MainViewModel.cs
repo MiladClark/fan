@@ -16,7 +16,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly FanSafetyController _safety = new();
     private readonly DispatcherTimer _timer;
     private readonly Action<double?, double?, bool>? _onTrayUpdate;
+    private readonly Dictionary<string, (bool Software, double Percent)> _lastSentControl = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _lastTick = DateTimeOffset.Now;
+    private bool _isUiVisible = true;
     private bool _disposed;
 
     private AppSettings _settings;
@@ -331,6 +333,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         StatusMessage = $"PROFILE {ActiveProfileSlot} SAVED" + (IsSimulated ? " (DEMO)" : "");
     }
 
+    public void SetUiVisible(bool visible)
+    {
+        if (_isUiVisible == visible) return;
+        _isUiVisible = visible;
+        if (visible)
+        {
+            Tick();
+        }
+        else
+        {
+            // Gently release idle WPF visual/managed memory once when tucked into the tray.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+        }
+    }
+
     public void RestoreAllAuto()
     {
         foreach (var fan in AllFans)
@@ -339,6 +356,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _hardware.TryRestoreFanDefault(fan.Id);
         }
         _hardware.RestoreAllToDefault();
+        _lastSentControl.Clear();
         _safety.ResetState();
         StatusMessage = "ALL FANS → AUTO" + (IsSimulated ? " (DEMO)" : "");
     }
@@ -373,6 +391,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void OnFanConfigChanged(FanChannelViewModel changed)
     {
+        _lastSentControl.Remove(changed.Id);
         if (changed.Mode == FanControlMode.Auto)
         {
             _hardware.TryRestoreFanDefault(changed.Id);
@@ -403,45 +422,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var snap = _hardware.ReadSnapshot();
         IsSimulated = snap.IsSimulated;
 
-        // GPU
-        GpuName = snap.Gpu.Name;
-        GpuTempC = snap.Gpu.TemperatureC;
-        GpuHotSpotC = snap.Gpu.HotSpotC;
-        GpuLoadPercent = snap.Gpu.LoadPercent;
-        GpuCoreClockMHz = snap.Gpu.CoreClockMHz;
-        GpuMemoryClockMHz = snap.Gpu.MemoryClockMHz;
-        GpuVoltageMv = snap.Gpu.VoltageMv;
-        GpuPowerWatts = snap.Gpu.PowerWatts;
-        GpuVramUsedGb = snap.Gpu.VramUsedGb;
-        GpuVramTotalGb = snap.Gpu.VramTotalGb;
-        GpuVramPercent = snap.Gpu.VramPercent;
-
-        // CPU
-        CpuName = snap.Cpu.Name;
-        CpuTempC = snap.Cpu.TemperatureC;
-        CpuLoadPercent = snap.Cpu.LoadPercent;
-        CpuClockGHz = snap.Cpu.ClockGHz;
-        CpuPowerWatts = snap.Cpu.PowerWatts;
-        CpuVoltageV = snap.Cpu.VoltageV;
-
-        // RAM
-        RamUsedGb = snap.Ram.UsedGb;
-        RamTotalGb = snap.Ram.TotalGb;
-        RamLoadPercent = snap.Ram.LoadPercent;
-        RamSpeedMHz = snap.Ram.SpeedMHz;
-        if (snap.Ram.LoadPercent.HasValue)
+        // Always keep RAM history updated? Only while UI is visible to save churn.
+        if (_isUiVisible)
         {
-            RamHistory.Add(snap.Ram.LoadPercent.Value);
-            while (RamHistory.Count > RamHistoryCapacity)
-                RamHistory.RemoveAt(0);
-        }
+            // GPU (rounded to avoid needless WPF binding updates on sub-degree jitter)
+            GpuName = snap.Gpu.Name;
+            GpuTempC = RoundOpt(snap.Gpu.TemperatureC);
+            GpuHotSpotC = RoundOpt(snap.Gpu.HotSpotC);
+            GpuLoadPercent = RoundOpt(snap.Gpu.LoadPercent);
+            GpuCoreClockMHz = RoundOpt(snap.Gpu.CoreClockMHz);
+            GpuMemoryClockMHz = RoundOpt(snap.Gpu.MemoryClockMHz);
+            GpuVoltageMv = RoundOpt(snap.Gpu.VoltageMv);
+            GpuPowerWatts = RoundOpt(snap.Gpu.PowerWatts);
+            GpuVramUsedGb = snap.Gpu.VramUsedGb.HasValue ? Math.Round(snap.Gpu.VramUsedGb.Value, 1) : null;
+            GpuVramTotalGb = snap.Gpu.VramTotalGb.HasValue ? Math.Round(snap.Gpu.VramTotalGb.Value, 0) : null;
+            GpuVramPercent = RoundOpt(snap.Gpu.VramPercent);
 
-        // Motherboard & Storage
-        MoboName = snap.Motherboard.Name;
-        MoboTempC = snap.Motherboard.SystemTempC;
-        VrmTempC = snap.Motherboard.VrmTempC;
-        ChipsetTempC = snap.Motherboard.ChipsetTempC;
-        NvmeTempC = snap.Motherboard.NvmeTempC;
+            // CPU
+            CpuName = snap.Cpu.Name;
+            CpuTempC = RoundOpt(snap.Cpu.TemperatureC);
+            CpuLoadPercent = RoundOpt(snap.Cpu.LoadPercent);
+            CpuClockGHz = snap.Cpu.ClockGHz.HasValue ? Math.Round(snap.Cpu.ClockGHz.Value, 2) : null;
+            CpuPowerWatts = RoundOpt(snap.Cpu.PowerWatts);
+            CpuVoltageV = snap.Cpu.VoltageV.HasValue ? Math.Round(snap.Cpu.VoltageV.Value, 2) : null;
+
+            // RAM
+            RamUsedGb = snap.Ram.UsedGb.HasValue ? Math.Round(snap.Ram.UsedGb.Value, 1) : null;
+            RamTotalGb = snap.Ram.TotalGb.HasValue ? Math.Round(snap.Ram.TotalGb.Value, 0) : null;
+            RamLoadPercent = RoundOpt(snap.Ram.LoadPercent);
+            RamSpeedMHz = RoundOpt(snap.Ram.SpeedMHz);
+            if (RamLoadPercent.HasValue)
+            {
+                RamHistory.Add(RamLoadPercent.Value);
+                while (RamHistory.Count > RamHistoryCapacity)
+                    RamHistory.RemoveAt(0);
+            }
+
+            // Motherboard & Storage
+            MoboName = snap.Motherboard.Name;
+            MoboTempC = RoundOpt(snap.Motherboard.SystemTempC);
+            VrmTempC = RoundOpt(snap.Motherboard.VrmTempC);
+            ChipsetTempC = RoundOpt(snap.Motherboard.ChipsetTempC);
+            NvmeTempC = RoundOpt(snap.Motherboard.NvmeTempC);
+        }
 
         // Reconcile fans
         bool listChanged = false;
@@ -454,7 +477,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 AllFans.Add(existing);
                 listChanged = true;
             }
-            else
+            else if (_isUiVisible)
             {
                 existing.UpdateFromState(state);
             }
@@ -463,28 +486,40 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (listChanged)
             RebuildVisibleFans();
 
-        // Evaluate safety + fan control decisions
+        // Always evaluate safety + fan control decisions (even when minimized to tray!)
         bool anyFailSafe = false;
         foreach (var state in snap.Fans)
         {
             var vm = AllFans.FirstOrDefault(f => f.Id.Equals(state.Id, StringComparison.OrdinalIgnoreCase));
             if (vm is null || !vm.IsAvailable) continue;
 
-            var decision = _safety.Compute(state, vm.ToConfig(), snap, _settings, dt);
-            vm.CurrentTempC = decision.EffectiveTempC;
-            vm.TargetPercent = decision.TargetPercent;
-            vm.IsFailSafeActive = decision.IsFailSafeActive;
-            vm.StatusBadge = decision.Reason;
+            var decision = _safety.Compute(state, vm.ToConfigForTick(), snap, _settings, dt);
+            if (_isUiVisible)
+            {
+                vm.CurrentTempC = RoundOpt(decision.EffectiveTempC);
+                vm.TargetPercent = decision.TargetPercent;
+                vm.IsFailSafeActive = decision.IsFailSafeActive;
+                vm.StatusBadge = decision.Reason;
+            }
 
             if (decision.IsFailSafeActive)
                 anyFailSafe = true;
 
             if (vm.IsControllable)
             {
-                if (decision.UseSoftwareControl && decision.TargetPercent.HasValue)
-                    _hardware.TrySetFanSpeed(vm.Id, decision.TargetPercent.Value);
-                else
-                    _hardware.TryRestoreFanDefault(vm.Id);
+                bool useSoft = decision.UseSoftwareControl && decision.TargetPercent.HasValue;
+                double pct = useSoft ? decision.TargetPercent!.Value : -1;
+
+                // Only write to NVAPI/SuperIO hardware when the command actually changes.
+                if (!_lastSentControl.TryGetValue(vm.Id, out var prev) || prev.Software != useSoft || Math.Abs(prev.Percent - pct) >= 0.5)
+                {
+                    bool ok = useSoft
+                        ? _hardware.TrySetFanSpeed(vm.Id, pct)
+                        : _hardware.TryRestoreFanDefault(vm.Id);
+
+                    if (ok)
+                        _lastSentControl[vm.Id] = (useSoft, pct);
+                }
             }
         }
 
@@ -492,19 +527,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (anyFailSafe)
             StatusMessage = "FAIL-SAFE 100% — CRITICAL TEMP";
 
-        // Update GPU 3-slot vector diagram
-        var g1 = GpuFans.FirstOrDefault(f => f.Index == 1);
-        var g2 = GpuFans.FirstOrDefault(f => f.Index == 2);
-        var g3 = GpuFans.FirstOrDefault(f => f.Index == 3);
-        GpuFan1Active = g1?.IsAvailable ?? false;
-        GpuFan2Active = g2?.IsAvailable ?? false;
-        GpuFan3Active = g3?.IsAvailable ?? false;
-        GpuFan1Rpm = g1?.Rpm ?? 0;
-        GpuFan2Rpm = g2?.Rpm ?? 0;
-        GpuFan3Rpm = g3?.Rpm ?? 0;
+        if (_isUiVisible)
+        {
+            // Update GPU 3-slot vector diagram
+            var g1 = GpuFans.FirstOrDefault(f => f.Index == 1);
+            var g2 = GpuFans.FirstOrDefault(f => f.Index == 2);
+            var g3 = GpuFans.FirstOrDefault(f => f.Index == 3);
+            GpuFan1Active = g1?.IsAvailable ?? false;
+            GpuFan2Active = g2?.IsAvailable ?? false;
+            GpuFan3Active = g3?.IsAvailable ?? false;
+            GpuFan1Rpm = g1?.Rpm ?? 0;
+            GpuFan2Rpm = g2?.Rpm ?? 0;
+            GpuFan3Rpm = g3?.Rpm ?? 0;
+        }
 
-        _onTrayUpdate?.Invoke(GpuTempC, CpuTempC, anyFailSafe);
+        _onTrayUpdate?.Invoke(snap.Gpu.TemperatureC, snap.Cpu.TemperatureC, anyFailSafe);
     }
+
+    private static double? RoundOpt(double? value) =>
+        value.HasValue ? Math.Round(value.Value, 0) : null;
 
     private void RebuildVisibleFans()
     {

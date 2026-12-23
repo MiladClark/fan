@@ -7,13 +7,24 @@ namespace FanCore.App.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly MainViewModel _viewModel;
     private readonly Func<bool> _shouldMinimizeToTray;
 
     public MainWindow(MainViewModel viewModel, Func<bool> shouldMinimizeToTray)
     {
         InitializeComponent();
+        _viewModel = viewModel;
         DataContext = viewModel;
         _shouldMinimizeToTray = shouldMinimizeToTray;
+
+        IsVisibleChanged += (_, _) => UpdateUiActivity();
+        StateChanged += (_, _) => UpdateUiActivity();
+    }
+
+    private void UpdateUiActivity()
+    {
+        bool active = IsVisible && WindowState != WindowState.Minimized;
+        _viewModel.SetUiVisible(active);
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
@@ -22,6 +33,7 @@ public partial class MainWindow : Window
         {
             e.Cancel = true;
             Hide();
+            _viewModel.SetUiVisible(false);
         }
     }
 

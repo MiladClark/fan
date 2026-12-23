@@ -20,6 +20,10 @@ public partial class RamSparkline : UserControl
     public RamSparkline()
     {
         InitializeComponent();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) Redraw();
+        };
     }
 
     private static void OnValuesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -31,11 +35,19 @@ public partial class RamSparkline : UserControl
         if (e.NewValue is INotifyCollectionChanged newCol)
             newCol.CollectionChanged += spark.OnCollectionChanged;
 
-        spark.Redraw();
+        if (spark.IsVisible)
+            spark.Redraw();
     }
 
-    private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => Redraw();
-    private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Redraw();
+    private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (IsVisible) Redraw();
+    }
+
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (IsVisible) Redraw();
+    }
 
     private void Redraw()
     {
@@ -48,14 +60,14 @@ public partial class RamSparkline : UserControl
         MidLine.Y1 = h * 0.5;
         MidLine.Y2 = h * 0.5;
 
-        var list = Values?.ToList();
-        if (list is null || list.Count < 2)
+        if (Values is not IList<double> list || list.Count < 2)
         {
-            TrendLine.Points.Clear();
+            if (TrendLine.Points.Count > 0) TrendLine.Points.Clear();
             return;
         }
 
-        var pts = new PointCollection(list.Count);
+        var pts = TrendLine.Points;
+        pts.Clear();
         for (int i = 0; i < list.Count; i++)
         {
             var x = (i / (double)(list.Count - 1)) * w;
@@ -63,6 +75,5 @@ public partial class RamSparkline : UserControl
             var y = h - (pct / 100.0) * h;
             pts.Add(new Point(x, y));
         }
-        TrendLine.Points = pts;
     }
 }

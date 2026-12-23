@@ -13,6 +13,9 @@ public sealed class TrayIconService : IDisposable
     private readonly Action _exitApp;
     private Icon? _currentIcon;
     private int _lastRenderedTemp = int.MinValue;
+    private int _lastGpuTemp = int.MinValue;
+    private int _lastCpuTemp = int.MinValue;
+    private bool _lastAlert;
 
     public TrayIconService(
         Action showWindow,
@@ -48,17 +51,24 @@ public sealed class TrayIconService : IDisposable
 
     public void UpdateTelemetry(double? gpuTempC, double? cpuTempC, bool isAlert)
     {
-        var primary = gpuTempC ?? cpuTempC;
-        var rounded = primary.HasValue ? (int)Math.Round(primary.Value) : -1;
+        var gInt = gpuTempC.HasValue ? (int)Math.Round(gpuTempC.Value) : -1;
+        var cInt = cpuTempC.HasValue ? (int)Math.Round(cpuTempC.Value) : -1;
 
-        var tooltip = $"FanCore | GPU {(gpuTempC.HasValue ? $"{gpuTempC:0}°C" : "--")} | CPU {(cpuTempC.HasValue ? $"{cpuTempC:0}°C" : "--")}";
-        _notifyIcon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
+        if (gInt != _lastGpuTemp || cInt != _lastCpuTemp)
+        {
+            _lastGpuTemp = gInt;
+            _lastCpuTemp = cInt;
+            var tooltip = $"FanCore | GPU {(gInt >= 0 ? $"{gInt}°C" : "--")} | CPU {(cInt >= 0 ? $"{cInt}°C" : "--")}";
+            _notifyIcon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
+        }
 
-        if (rounded == _lastRenderedTemp && !isAlert)
+        var primary = gInt >= 0 ? gInt : cInt;
+        if (primary == _lastRenderedTemp && isAlert == _lastAlert)
             return;
 
-        _lastRenderedTemp = rounded;
-        var nextIcon = CreateTempIcon(rounded >= 0 ? rounded : null, isAlert);
+        _lastRenderedTemp = primary;
+        _lastAlert = isAlert;
+        var nextIcon = CreateTempIcon(primary >= 0 ? primary : null, isAlert);
         var oldIcon = _currentIcon;
         _currentIcon = nextIcon;
         _notifyIcon.Icon = nextIcon;

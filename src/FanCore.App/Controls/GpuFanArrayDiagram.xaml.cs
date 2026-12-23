@@ -6,9 +6,10 @@ namespace FanCore.App.Controls;
 
 public partial class GpuFanArrayDiagram : UserControl
 {
-    private static readonly SolidColorBrush ActiveBrush = new(Color.FromRgb(0x18, 0x18, 0x1B));
-    private static readonly SolidColorBrush AccentBrush = new(Color.FromRgb(0x25, 0x63, 0xEB));
-    private static readonly SolidColorBrush MutedBrush = new(Color.FromRgb(0xD1, 0xD5, 0xDB));
+    private static readonly SolidColorBrush ActiveBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B)));
+    private static readonly SolidColorBrush AccentBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)));
+    private static readonly SolidColorBrush MutedBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xD1, 0xD5, 0xDB)));
+    private static readonly DoubleCollection DashedStroke = Freeze(new DoubleCollection { 2, 2 });
 
     public static readonly DependencyProperty Fan1ActiveProperty =
         DependencyProperty.Register(nameof(Fan1Active), typeof(bool), typeof(GpuFanArrayDiagram), new PropertyMetadata(true, OnChanged));
@@ -16,7 +17,6 @@ public partial class GpuFanArrayDiagram : UserControl
         DependencyProperty.Register(nameof(Fan2Active), typeof(bool), typeof(GpuFanArrayDiagram), new PropertyMetadata(true, OnChanged));
     public static readonly DependencyProperty Fan3ActiveProperty =
         DependencyProperty.Register(nameof(Fan3Active), typeof(bool), typeof(GpuFanArrayDiagram), new PropertyMetadata(false, OnChanged));
-
     public static readonly DependencyProperty Fan1RpmProperty =
         DependencyProperty.Register(nameof(Fan1Rpm), typeof(double), typeof(GpuFanArrayDiagram), new PropertyMetadata(0.0, OnChanged));
     public static readonly DependencyProperty Fan2RpmProperty =
@@ -37,9 +37,15 @@ public partial class GpuFanArrayDiagram : UserControl
         Refresh();
     }
 
+    private static T Freeze<T>(T freezable) where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
     private static void OnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is GpuFanArrayDiagram diagram)
+        if (d is GpuFanArrayDiagram diagram && diagram.IsVisible)
             diagram.Refresh();
     }
 
@@ -61,7 +67,7 @@ public partial class GpuFanArrayDiagram : UserControl
         if (!active)
         {
             ring.Stroke = MutedBrush;
-            ring.StrokeDashArray = new DoubleCollection { 2, 2 };
+            ring.StrokeDashArray = DashedStroke;
             icon.Stroke = MutedBrush;
             if (naText is not null) naText.Visibility = Visibility.Visible;
             return;
@@ -73,7 +79,6 @@ public partial class GpuFanArrayDiagram : UserControl
         icon.Stroke = brush;
         if (naText is not null) naText.Visibility = Visibility.Collapsed;
 
-        // Lightweight discrete rotation stepped on sensor updates (near-zero CPU cost).
         if (rpm > 50)
             rotate.Angle = (rotate.Angle + Math.Clamp(rpm / 65.0, 8, 42)) % 360.0;
     }

@@ -9,6 +9,8 @@ public sealed class LibreHardwareService : IHardwareMonitorService
     private readonly Computer _computer;
     private readonly Dictionary<string, IControl> _controls = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _sync = new();
+    private DateTimeOffset _lastStorageUpdate = DateTimeOffset.MinValue;
+    private double? _cachedNvmeTempC;
     private bool _disposed;
 
     public bool IsSimulated => false;
@@ -22,12 +24,13 @@ public sealed class LibreHardwareService : IHardwareMonitorService
             IsGpuEnabled = true,
             IsMemoryEnabled = true,
             IsMotherboardEnabled = true,
-            IsControllerEnabled = true,
+            IsControllerEnabled = false,
             IsStorageEnabled = true
         };
 
         _computer.Open();
-        UpdateAll(_computer);
+        UpdateHardware(_computer, includeStorage: true);
+        _lastStorageUpdate = DateTimeOffset.Now;
 
         var anyCpuTemp = _computer.Hardware
             .Where(h => h.HardwareType == HardwareType.Cpu)
@@ -44,21 +47,29 @@ public sealed class LibreHardwareService : IHardwareMonitorService
     {
         lock (_sync)
         {
+            var now = DateTimeOffset.Now;
             var snap = new HardwareSnapshot
             {
-                Timestamp = DateTimeOffset.Now,
+                Timestamp = now,
                 IsSimulated = false,
                 StatusNote = StatusMessage
             };
 
             if (_disposed) return snap;
 
-            UpdateAll(_computer);
+            bool pollStorage = (now - _lastStorageUpdate).TotalSeconds >= 30.0;
+            UpdateHardware(_computer, pollStorage);
+            if (pollStorage)
+            {
+                _lastStorageUpdate = now;
+                _cachedNvmeTempC = null;
+            }
+
             _controls.Clear();
 
-            var gpuFans = new List<FanChannelState>();
-            var cpuFans = new List<FanChannelState>();
-            var caseFans = new List<FanChannelState>();
+            var gpuFans = new List<FanChannelState>(3);
+            var cpuFans = new List<FanChannelState>(2);
+            var caseFans = new List<FanChannelState>(6);
 
             foreach (var hw in _computer.Hardware)
             {
@@ -87,7 +98,16 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                         break;
 
                     case HardwareType.Storage:
-                        ReadStorageTemp(hw, snap.Motherboard);
+                        if (pollStorage || !_cachedNvmeTempC.HasValue)
+                        {
+                            ReadStorageTemp(hw, snap.Motherboard);
+                            if (snap.Motherboard.NvmeTempC.HasValue)
+                                _cachedNvmeTempC = snap.Motherboard.NvmeTempC;
+                        }
+                        else
+                        {
+                            snap.Motherboard.NvmeTempC = _cachedNvmeTempC;
+                        }
                         break;
                 }
             }
@@ -373,10 +393,13 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         return match?.Value;
     }
 
-    private static void UpdateAll(Computer computer)
+    private static void UpdateHardware(Computer computer, bool includeStorage)
     {
         foreach (var hw in computer.Hardware)
         {
+            if (hw.HardwareType == HardwareType.Storage && !includeStorage)
+                continue;
+
             hw.Update();
             foreach (var sub in hw.SubHardware)
                 sub.Update();
