@@ -59,4 +59,37 @@ public sealed class FanCurveEngineTests
         Assert.Equal(0, curve[0].SpeedPercent);
         Assert.Equal(95, curve[^1].SpeedPercent);
     }
+
+    [Fact]
+    public void TurboPreset_Targets90PercentImmediately_AndHits100AtCriticalHeat()
+    {
+        var gpuCurve = FanCurveEngine.CreatePresetCurve(SmartPreset.Turbo, FanCategory.Gpu);
+        var cpuCurve = FanCurveEngine.CreatePresetCurve(SmartPreset.Turbo, FanCategory.Cpu);
+
+        Assert.Equal(90, FanCurveEngine.Evaluate(gpuCurve, 35), 1);
+        Assert.Equal(90, FanCurveEngine.Evaluate(cpuCurve, 35), 1);
+        Assert.Equal(100, FanCurveEngine.Evaluate(gpuCurve, 85), 1);
+        Assert.Equal(100, FanCurveEngine.Evaluate(cpuCurve, 85), 1);
+    }
+
+    [Fact]
+    public void ZeroRpmPreset_StopsGpuAtIdle_ButKeepsCpuSpinning()
+    {
+        var gpuCurve = FanCurveEngine.CreatePresetCurve(SmartPreset.ZeroRpm, FanCategory.Gpu);
+        var cpuCurve = FanCurveEngine.CreatePresetCurve(SmartPreset.ZeroRpm, FanCategory.Cpu);
+
+        Assert.Equal(0, FanCurveEngine.Evaluate(gpuCurve, 35), 1);
+        Assert.True(FanCurveEngine.Evaluate(cpuCurve, 35) >= 25);
+    }
+
+    [Fact]
+    public void ShouldApplyGlobalPreset_ScopesToGpuAndCpuOnlyByDefault()
+    {
+        Assert.True(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Gpu, FanRole.Auto, includeCaseFans: false));
+        Assert.True(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Cpu, FanRole.Cpu, includeCaseFans: false));
+        Assert.True(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Pump, FanRole.Pump, includeCaseFans: false));
+        Assert.False(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Case, FanRole.Auto, includeCaseFans: false));
+        Assert.True(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Case, FanRole.Auto, includeCaseFans: true));
+        Assert.False(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Case, FanRole.Fixed, includeCaseFans: true));
+    }
 }

@@ -8,6 +8,8 @@ public sealed class FanChannelViewModel : ObservableObject
 {
     private readonly Action<FanChannelViewModel>? _onConfigChanged;
     private readonly Action<FanChannelViewModel>? _onCopyToGroup;
+    private readonly Action<FanChannelViewModel>? _onRoleChanged;
+    private readonly Action<FanChannelViewModel>? _onTestPulse;
 
     private bool _isAvailable;
     private bool _isControllable;
@@ -16,8 +18,10 @@ public sealed class FanChannelViewModel : ObservableObject
     private double? _currentTempC;
     private double? _targetPercent;
     private bool _isFailSafeActive;
+    private bool _isTesting;
     private string _statusBadge = "AUTO";
 
+    private FanRole _role = FanRole.Auto;
     private FanControlMode _mode = FanControlMode.Auto;
     private double _manualSpeedPercent = 40;
     private SensorSource _sensorSource = SensorSource.Auto;
@@ -31,15 +35,73 @@ public sealed class FanChannelViewModel : ObservableObject
     public string ShortLabel { get; private set; }
     public FanCategory Category { get; }
     public int Index { get; }
+    public bool IsMotherboardFan => Category != FanCategory.Gpu;
 
-    public bool IsAvailable { get => _isAvailable; set => SetProperty(ref _isAvailable, value); }
-    public bool IsControllable { get => _isControllable; set => SetProperty(ref _isControllable, value); }
+    public FanCategory EffectiveCategory => Role switch
+    {
+        FanRole.Cpu => FanCategory.Cpu,
+        FanRole.Pump => FanCategory.Pump,
+        FanRole.Case => FanCategory.Case,
+        _ => Category
+    };
+
+    public string DisplayLabel => Role switch
+    {
+        FanRole.Cpu => $"CPU · {ShortLabel}",
+        FanRole.Pump => $"PUMP · {ShortLabel}",
+        FanRole.Fixed => $"FIXED · {ShortLabel}",
+        _ => ShortLabel
+    };
+
+    public bool IsAvailable { get => _isAvailable; set { if (SetProperty(ref _isAvailable, value)) OnPropertyChanged(nameof(CanEdit)); } }
+    public bool IsControllable { get => _isControllable; set { if (SetProperty(ref _isControllable, value)) OnPropertyChanged(nameof(CanEdit)); } }
     public double? Rpm { get => _rpm; set => SetProperty(ref _rpm, value); }
     public double? Percent { get => _percent; set => SetProperty(ref _percent, value); }
     public double? CurrentTempC { get => _currentTempC; set => SetProperty(ref _currentTempC, value); }
-    public double? TargetPercent { get => _targetPercent; set => SetProperty(ref _targetPercent, value); }
+
+    public double? TargetPercent
+    {
+        get => _targetPercent;
+        set
+        {
+            if (SetProperty(ref _targetPercent, value))
+                OnPropertyChanged(nameof(TargetReadout));
+        }
+    }
+
+    public string TargetReadout =>
+        IsTesting ? "TGT: 90% (TEST)" :
+        Role == FanRole.Fixed ? "FIXED (SKIP)" :
+        TargetPercent.HasValue ? $"TGT: {TargetPercent.Value:0}%" : "TGT: AUTO";
+
     public bool IsFailSafeActive { get => _isFailSafeActive; set => SetProperty(ref _isFailSafeActive, value); }
+
+    public bool IsTesting
+    {
+        get => _isTesting;
+        set
+        {
+            if (SetProperty(ref _isTesting, value))
+                OnPropertyChanged(nameof(TargetReadout));
+        }
+    }
+
     public string StatusBadge { get => _statusBadge; set => SetProperty(ref _statusBadge, value); }
+
+    public FanRole Role
+    {
+        get => _role;
+        set
+        {
+            if (SetProperty(ref _role, value))
+            {
+                OnPropertyChanged(nameof(EffectiveCategory));
+                OnPropertyChanged(nameof(DisplayLabel));
+                OnPropertyChanged(nameof(TargetReadout));
+                _onRoleChanged?.Invoke(this);
+            }
+        }
+    }
 
     public FanControlMode Mode
     {
@@ -126,12 +188,15 @@ public sealed class FanChannelViewModel : ObservableObject
     public bool CanEdit => IsAvailable && IsControllable;
     public ICommand ResetDefaultCommand { get; }
     public ICommand CopyToGroupCommand { get; }
+    public ICommand TestPulseCommand { get; }
     public ICommand ApplyCurveChangedCommand { get; }
 
     public FanChannelViewModel(
         FanChannelState state,
         Action<FanChannelViewModel>? onConfigChanged = null,
-        Action<FanChannelViewModel>? onCopyToGroup = null)
+        Action<FanChannelViewModel>? onCopyToGroup = null,
+        Action<FanChannelViewModel>? onRoleChanged = null,
+        Action<FanChannelViewModel>? onTestPulse = null)
     {
         Id = state.Id;
         Name = state.Name;
@@ -140,6 +205,8 @@ public sealed class FanChannelViewModel : ObservableObject
         Index = state.Index;
         _onConfigChanged = onConfigChanged;
         _onCopyToGroup = onCopyToGroup;
+        _onRoleChanged = onRoleChanged;
+        _onTestPulse = onTestPulse;
         _curvePoints = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, state.Category);
 
         UpdateFromState(state);
@@ -147,15 +214,25 @@ public sealed class FanChannelViewModel : ObservableObject
         ResetDefaultCommand = new RelayCommand(() =>
         {
             Preset = SmartPreset.Balanced;
-            CurvePoints = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, Category);
+            CurvePoints = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, EffectiveCategory);
         });
 
         CopyToGroupCommand = new RelayCommand(() => _onCopyToGroup?.Invoke(this));
+        TestPulseCommand = new RelayCommand(() => _onTestPulse?.Invoke(this));
         ApplyCurveChangedCommand = new RelayCommand(() =>
         {
             Preset = SmartPreset.Custom;
             _onConfigChanged?.Invoke(this);
         });
+    }
+
+    public void SetRoleSilently(FanRole role)
+    {
+        _role = role;
+        OnPropertyChanged(nameof(Role));
+        OnPropertyChanged(nameof(EffectiveCategory));
+        OnPropertyChanged(nameof(DisplayLabel));
+        OnPropertyChanged(nameof(TargetReadout));
     }
 
     public void UpdateFromState(FanChannelState state)
@@ -170,6 +247,7 @@ public sealed class FanChannelViewModel : ObservableObject
         {
             ShortLabel = state.ShortLabel;
             OnPropertyChanged(nameof(ShortLabel));
+            OnPropertyChanged(nameof(DisplayLabel));
         }
         IsAvailable = state.IsAvailable;
         IsControllable = state.IsControllable;
@@ -235,6 +313,6 @@ public sealed class FanChannelViewModel : ObservableObject
         if (!CanEdit) return;
         Preset = preset;
         Mode = FanControlMode.Curve;
-        CurvePoints = FanCurveEngine.CreatePresetCurve(preset, Category);
+        CurvePoints = FanCurveEngine.CreatePresetCurve(preset, EffectiveCategory);
     }
 }

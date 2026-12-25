@@ -15,6 +15,15 @@ public enum FanCategory
     Pump = 3
 }
 
+public enum FanRole
+{
+    Auto = 0,
+    Cpu = 1,
+    Pump = 2,
+    Case = 3,
+    Fixed = 4
+}
+
 public enum SensorSource
 {
     Auto = 0,

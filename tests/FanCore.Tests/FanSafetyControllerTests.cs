@@ -107,4 +107,27 @@ public sealed class FanSafetyControllerTests
         var d3 = controller.Compute(fan, cfg, new HardwareSnapshot { Gpu = new GpuSnapshot { TemperatureC = 60 } }, settings, 1.0);
         Assert.True(d3.TargetPercent > d2.TargetPercent);
     }
+
+    [Fact]
+    public void CategoryOverride_UsesCpuSensorAndCpuMinimumFloor()
+    {
+        var controller = new FanSafetyController();
+        var settings = SettingsStore.CreateDefaultSettings();
+        settings.EnforceMinimumCpuFanSpeed = true;
+        settings.MinimumCpuFanPercent = 30;
+
+        // Motherboard reports generic SYS 6 header as Case, user tags Role = Cpu.
+        var fan = new FanChannelState { Id = "mb-sys-6", Category = FanCategory.Case, IsAvailable = true, IsControllable = true };
+        var cfg = new FanChannelConfig { FanId = "mb-sys-6", Mode = FanControlMode.Manual, ManualSpeedPercent = 10, SensorSource = SensorSource.Auto };
+        var snap = new HardwareSnapshot
+        {
+            Cpu = new CpuSnapshot { TemperatureC = 52 },
+            Gpu = new GpuSnapshot { TemperatureC = 34 }
+        };
+
+        var decision = controller.Compute(fan, cfg, snap, settings, 1.0, categoryOverride: FanCategory.Cpu);
+
+        Assert.Equal(52, decision.EffectiveTempC);
+        Assert.Equal(30, decision.TargetPercent);
+    }
 }

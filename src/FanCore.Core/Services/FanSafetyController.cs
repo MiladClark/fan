@@ -24,6 +24,12 @@ public sealed class FanSafetyController
         _failSafeLatched.Clear();
     }
 
+    public void ResetFanState(string fanId)
+    {
+        _latchedTemps.Remove(fanId);
+        _lastOutput.Remove(fanId);
+    }
+
     public static double? ResolveTemperature(SensorSource source, FanCategory category, HardwareSnapshot snapshot)
     {
         var effectiveSource = source == SensorSource.Auto
@@ -50,10 +56,12 @@ public sealed class FanSafetyController
         FanChannelConfig config,
         HardwareSnapshot snapshot,
         AppSettings settings,
-        double deltaSeconds)
+        double deltaSeconds,
+        FanCategory? categoryOverride = null)
     {
-        var temp = ResolveTemperature(config.SensorSource, fan.Category, snapshot);
-        var criticalActive = EvaluateFailSafeLatch(fan.Id, fan.Category, snapshot, settings);
+        var category = categoryOverride ?? fan.Category;
+        var temp = ResolveTemperature(config.SensorSource, category, snapshot);
+        var criticalActive = EvaluateFailSafeLatch(fan.Id, category, snapshot, settings);
 
         // Critical temperature override ALWAYS wins over Auto/Manual/Curve.
         if (settings.FailSafeEnabled && criticalActive)
@@ -64,7 +72,7 @@ public sealed class FanSafetyController
                 TargetPercent: 100.0,
                 EffectiveTempC: temp,
                 IsFailSafeActive: true,
-                Reason: "FAIL-SAFE");
+                Reason: "FAIL-SAFE 100%");
         }
 
         if (config.Mode == FanControlMode.Auto)
@@ -81,14 +89,14 @@ public sealed class FanSafetyController
 
         if (config.Mode == FanControlMode.Manual)
         {
-            var clamped = ApplyMinimumFloor(config.ManualSpeedPercent, fan.Category, config, settings);
+            var clamped = Math.Round(ApplyMinimumFloor(config.ManualSpeedPercent, category, config, settings), 0);
             _lastOutput[fan.Id] = clamped;
             return new FanControlDecision(
                 UseSoftwareControl: true,
-                TargetPercent: Math.Round(clamped, 0),
+                TargetPercent: clamped,
                 EffectiveTempC: temp,
                 IsFailSafeActive: false,
-                Reason: "MANUAL");
+                Reason: $"MAN {clamped:0}%");
         }
 
         // CURVE mode: if sensor reading is missing/invalid, release control safely to hardware AUTO.
@@ -101,25 +109,34 @@ public sealed class FanSafetyController
                 TargetPercent: null,
                 EffectiveTempC: null,
                 IsFailSafeActive: false,
-                Reason: "SENSOR N/A → AUTO");
+                Reason: "NO TEMP → AUTO");
         }
 
         var hysteresis = Math.Clamp(config.HysteresisC > 0 ? config.HysteresisC : settings.GlobalHysteresisC, 0, 15);
         var effectiveTemp = ApplyHysteresis(fan.Id, temp.Value, hysteresis);
         var desired = FanCurveEngine.Evaluate(config.CurvePoints, effectiveTemp);
-        desired = ApplyMinimumFloor(desired, fan.Category, config, settings);
+        desired = ApplyMinimumFloor(desired, category, config, settings);
 
         var responseSec = Math.Clamp(config.ResponseSeconds > 0 ? config.ResponseSeconds : settings.GlobalResponseSeconds, 0.2, 10.0);
         var smoothed = ApplyRamp(fan.Id, desired, Math.Max(deltaSeconds, 0.1), responseSec);
 
         // Keep integer PWM steps to minimize unnecessary controller writes.
         var rounded = Math.Round(Math.Clamp(smoothed, 0, 100), 0);
+        var tag = config.Preset switch
+        {
+            SmartPreset.Turbo => $"TURBO {rounded:0}%",
+            SmartPreset.Silent => $"SILENT {rounded:0}%",
+            SmartPreset.ZeroRpm => $"ZERO {rounded:0}%",
+            SmartPreset.Balanced => $"BAL {rounded:0}%",
+            _ => $"CURVE {rounded:0}%"
+        };
+
         return new FanControlDecision(
             UseSoftwareControl: true,
             TargetPercent: rounded,
             EffectiveTempC: temp.Value,
             IsFailSafeActive: false,
-            Reason: "CURVE");
+            Reason: tag);
     }
 
     private bool EvaluateFailSafeLatch(string fanId, FanCategory category, HardwareSnapshot snapshot, AppSettings settings)

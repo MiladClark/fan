@@ -31,7 +31,9 @@ public sealed class AppSettings
     public double GlobalResponseSeconds { get; set; } = 1.5;
     public bool EnforceMinimumCpuFanSpeed { get; set; } = true;
     public double MinimumCpuFanPercent { get; set; } = 25.0;
+    public bool IncludeCaseFansInGlobalPresets { get; set; }
     public bool PreferSimulationMode { get; set; }
+    public Dictionary<string, FanRole> FanRoles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public List<FanProfile> Profiles { get; set; } =
     [

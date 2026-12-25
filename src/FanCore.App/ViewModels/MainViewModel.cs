@@ -17,6 +17,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _timer;
     private readonly Action<double?, double?, bool>? _onTrayUpdate;
     private readonly Dictionary<string, (bool Software, double Percent)> _lastSentControl = new(StringComparer.OrdinalIgnoreCase);
+    private HardwareSnapshot? _lastSnapshot;
+    private string? _testFanId;
+    private DateTimeOffset _testUntil;
     private DateTimeOffset _lastTick = DateTimeOffset.Now;
     private bool _isUiVisible = true;
     private bool _disposed;
@@ -87,6 +90,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<double> RamHistory { get; } = new();
 
     public Array SensorSources { get; } = Enum.GetValues(typeof(SensorSource));
+    public Array FanRoles { get; } = Enum.GetValues(typeof(FanRole));
+
+    public bool IncludeCaseFansInGlobalPresets
+    {
+        get => _settings.IncludeCaseFansInGlobalPresets;
+        set { _settings.IncludeCaseFansInGlobalPresets = value; OnPropertyChanged(); SaveSettings(); }
+    }
 
     public string GpuName { get => _gpuName; set => SetProperty(ref _gpuName, value); }
     public double? GpuTempC { get => _gpuTempC; set => SetProperty(ref _gpuTempC, value); }
@@ -350,6 +360,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void RestoreAllAuto()
     {
+        CancelTestPulse();
         foreach (var fan in AllFans)
         {
             fan.Mode = FanControlMode.Auto;
@@ -363,52 +374,155 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void ApplyGlobalPreset(SmartPreset preset)
     {
-        foreach (var fan in AllFans.Where(f => f.CanEdit))
-            fan.ApplyPreset(preset);
+        CancelTestPulse();
+        var targets = AllFans
+            .Where(f => f.CanEdit && FanCurveEngine.ShouldApplyGlobalPreset(f.EffectiveCategory, f.Role, _settings.IncludeCaseFansInGlobalPresets))
+            .ToList();
 
-        StatusMessage = $"PRESET: {preset.ToString().ToUpperInvariant()}" + (IsSimulated ? " (DEMO)" : "");
+        foreach (var fan in targets)
+        {
+            _safety.ResetFanState(fan.Id);
+            _lastSentControl.Remove(fan.Id);
+            fan.ApplyPreset(preset);
+        }
+
+        if (_lastSnapshot is not null)
+            ApplyControlPass(_lastSnapshot, 1.0, DateTimeOffset.Now);
+
+        var hasCpu = targets.Any(f => f.EffectiveCategory is FanCategory.Cpu or FanCategory.Pump);
+        var names = targets.Count > 0 ? string.Join(", ", targets.Select(f => f.DisplayLabel)) : "NONE";
+        var label = preset == SmartPreset.Turbo ? "TURBO 90%" : preset.ToString().ToUpperInvariant();
+        var hint = hasCpu ? "" : " · Set CPU role on header";
+        StatusMessage = $"{label} → {names}{hint}";
     }
 
     private void ApplyAutoTuneCurveToAll()
     {
-        foreach (var fan in AllFans.Where(f => f.CanEdit))
+        CancelTestPulse();
+        var targets = AllFans
+            .Where(f => f.CanEdit && FanCurveEngine.ShouldApplyGlobalPreset(f.EffectiveCategory, f.Role, _settings.IncludeCaseFansInGlobalPresets))
+            .ToList();
+
+        foreach (var fan in targets)
         {
-            var isCpuLike = fan.Category is FanCategory.Cpu or FanCategory.Pump;
+            var isCpuLike = fan.EffectiveCategory is FanCategory.Cpu or FanCategory.Pump;
             var allowZero = AutoZeroRpm && !isCpuLike;
             var minSpd = isCpuLike && _settings.EnforceMinimumCpuFanSpeed
                 ? Math.Max(AutoMinSpeed, _settings.MinimumCpuFanPercent)
                 : AutoMinSpeed;
 
+            _safety.ResetFanState(fan.Id);
+            _lastSentControl.Remove(fan.Id);
             fan.Preset = SmartPreset.Custom;
             fan.Mode = FanControlMode.Curve;
             fan.CurvePoints = FanCurveEngine.GenerateSmoothCurve(
                 AutoIdleTemp, AutoMaxTemp, minSpd, AutoMaxSpeed, allowZero);
         }
 
+        if (_lastSnapshot is not null)
+            ApplyControlPass(_lastSnapshot, 1.0, DateTimeOffset.Now);
+
         IsAutoTuneOpen = false;
-        StatusMessage = "AUTO-CURVE APPLIED";
+        StatusMessage = targets.Count > 0
+            ? $"AUTO-CURVE → {string.Join(", ", targets.Select(f => f.DisplayLabel))}"
+            : "NO TARGET FANS";
     }
 
     private void OnFanConfigChanged(FanChannelViewModel changed)
     {
+        _safety.ResetFanState(changed.Id);
         _lastSentControl.Remove(changed.Id);
         if (changed.Mode == FanControlMode.Auto)
         {
             _hardware.TryRestoreFanDefault(changed.Id);
         }
+        else if (_lastSnapshot is not null)
+        {
+            ApplyControlPass(_lastSnapshot, 1.0, DateTimeOffset.Now);
+        }
+    }
+
+    private void OnFanRoleChanged(FanChannelViewModel fan)
+    {
+        if (fan.Role == FanRole.Auto)
+            _settings.FanRoles.Remove(fan.Id);
+        else
+            _settings.FanRoles[fan.Id] = fan.Role;
+
+        _safety.ResetFanState(fan.Id);
+        _lastSentControl.Remove(fan.Id);
+        SaveSettings();
+
+        if (fan.Role == FanRole.Fixed)
+        {
+            fan.Mode = FanControlMode.Auto;
+            _hardware.TryRestoreFanDefault(fan.Id);
+            StatusMessage = $"{fan.ShortLabel} → FIXED (skipped by presets)";
+        }
+        else
+        {
+            StatusMessage = $"{fan.ShortLabel} ROLE → {fan.Role.ToString().ToUpperInvariant()}";
+        }
+
+        if (_lastSnapshot is not null)
+            ApplyControlPass(_lastSnapshot, 1.0, DateTimeOffset.Now);
+    }
+
+    private void OnFanTestPulse(FanChannelViewModel fan)
+    {
+        if (!fan.CanEdit) return;
+
+        // Clicking TEST on the active fan cancels the pulse immediately.
+        if (string.Equals(_testFanId, fan.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            CancelTestPulse();
+            StatusMessage = $"TEST STOPPED: {fan.DisplayLabel}";
+            return;
+        }
+
+        CancelTestPulse();
+        _testFanId = fan.Id;
+        _testUntil = DateTimeOffset.Now.AddSeconds(3.5);
+        fan.IsTesting = true;
+        _lastSentControl.Remove(fan.Id);
+
+        if (_lastSnapshot is not null)
+            ApplyControlPass(_lastSnapshot, 1.0, DateTimeOffset.Now);
+
+        StatusMessage = $"TEST 90% → {fan.DisplayLabel} ({fan.Name}) · 3.5s";
+    }
+
+    private void CancelTestPulse()
+    {
+        if (_testFanId is null) return;
+        var prevId = _testFanId;
+        _testFanId = null;
+
+        var prev = AllFans.FirstOrDefault(f => f.Id.Equals(prevId, StringComparison.OrdinalIgnoreCase));
+        if (prev is not null)
+        {
+            prev.IsTesting = false;
+            _lastSentControl.Remove(prev.Id);
+            _safety.ResetFanState(prev.Id);
+        }
+
+        if (_lastSnapshot is not null)
+            ApplyControlPass(_lastSnapshot, 1.0, DateTimeOffset.Now);
     }
 
     private void CopyCurveToGroup(FanChannelViewModel source)
     {
-        foreach (var target in AllFans.Where(f => f.Id != source.Id && f.Category == source.Category && f.CanEdit))
+        foreach (var target in AllFans.Where(f => f.Id != source.Id && f.EffectiveCategory == source.EffectiveCategory && f.CanEdit && f.Role != FanRole.Fixed))
         {
+            _safety.ResetFanState(target.Id);
+            _lastSentControl.Remove(target.Id);
             target.SensorSource = source.SensorSource;
             target.Preset = source.Preset;
             target.Mode = source.Mode;
             target.ManualSpeedPercent = source.ManualSpeedPercent;
             target.CurvePoints = source.CurvePoints.Select(p => p.Clone()).ToList();
         }
-        StatusMessage = $"COPIED {source.ShortLabel} → GROUP";
+        StatusMessage = $"COPIED {source.DisplayLabel} → GROUP";
     }
 
     private void Tick()
@@ -420,9 +534,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _lastTick = now;
 
         var snap = _hardware.ReadSnapshot();
+        _lastSnapshot = snap;
         IsSimulated = snap.IsSimulated;
 
-        // Always keep RAM history updated? Only while UI is visible to save churn.
+        // Only update visual bindings while UI is visible to keep tray RAM/CPU ultra-low.
         if (_isUiVisible)
         {
             // GPU (rounded to avoid needless WPF binding updates on sub-degree jitter)
@@ -473,7 +588,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var existing = AllFans.FirstOrDefault(f => f.Id.Equals(state.Id, StringComparison.OrdinalIgnoreCase));
             if (existing is null)
             {
-                existing = new FanChannelViewModel(state, OnFanConfigChanged, CopyCurveToGroup);
+                existing = new FanChannelViewModel(state, OnFanConfigChanged, CopyCurveToGroup, OnFanRoleChanged, OnFanTestPulse);
+                if (_settings.FanRoles.TryGetValue(state.Id, out var savedRole))
+                    existing.SetRoleSilently(savedRole);
                 AllFans.Add(existing);
                 listChanged = true;
             }
@@ -486,14 +603,81 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (listChanged)
             RebuildVisibleFans();
 
-        // Always evaluate safety + fan control decisions (even when minimized to tray!)
+        // Expire active TEST pulse cleanly
+        if (_testFanId is not null && now >= _testUntil)
+        {
+            var expiredId = _testFanId;
+            _testFanId = null;
+            var expiredFan = AllFans.FirstOrDefault(f => f.Id.Equals(expiredId, StringComparison.OrdinalIgnoreCase));
+            if (expiredFan is not null)
+            {
+                expiredFan.IsTesting = false;
+                _lastSentControl.Remove(expiredFan.Id);
+                _safety.ResetFanState(expiredFan.Id);
+                StatusMessage = $"TEST DONE: {expiredFan.DisplayLabel}";
+            }
+        }
+
+        bool anyFailSafe = ApplyControlPass(snap, dt, now);
+
+        if (_isUiVisible)
+        {
+            // Update GPU 3-slot vector diagram
+            var g1 = GpuFans.FirstOrDefault(f => f.Index == 1);
+            var g2 = GpuFans.FirstOrDefault(f => f.Index == 2);
+            var g3 = GpuFans.FirstOrDefault(f => f.Index == 3);
+            GpuFan1Active = g1?.IsAvailable ?? false;
+            GpuFan2Active = g2?.IsAvailable ?? false;
+            GpuFan3Active = g3?.IsAvailable ?? false;
+            GpuFan1Rpm = g1?.Rpm ?? 0;
+            GpuFan2Rpm = g2?.Rpm ?? 0;
+            GpuFan3Rpm = g3?.Rpm ?? 0;
+        }
+
+        _onTrayUpdate?.Invoke(snap.Gpu.TemperatureC, snap.Cpu.TemperatureC, anyFailSafe);
+    }
+
+    private bool ApplyControlPass(HardwareSnapshot snap, double dt, DateTimeOffset now)
+    {
         bool anyFailSafe = false;
         foreach (var state in snap.Fans)
         {
             var vm = AllFans.FirstOrDefault(f => f.Id.Equals(state.Id, StringComparison.OrdinalIgnoreCase));
             if (vm is null || !vm.IsAvailable) continue;
 
-            var decision = _safety.Compute(state, vm.ToConfigForTick(), snap, _settings, dt);
+            // Active single-fan TEST pulse (identify physical header)
+            if (_testFanId is not null && now < _testUntil && vm.Id.Equals(_testFanId, StringComparison.OrdinalIgnoreCase) && vm.IsControllable)
+            {
+                if (_isUiVisible)
+                {
+                    vm.TargetPercent = FanCurveEngine.TurboSpeedPercent;
+                    vm.IsFailSafeActive = false;
+                    vm.StatusBadge = "TEST 90%";
+                }
+
+                if (!_lastSentControl.TryGetValue(vm.Id, out var prevTest) || !prevTest.Software || Math.Abs(prevTest.Percent - FanCurveEngine.TurboSpeedPercent) >= 0.5)
+                {
+                    if (_hardware.TrySetFanSpeed(vm.Id, FanCurveEngine.TurboSpeedPercent))
+                        _lastSentControl[vm.Id] = (true, FanCurveEngine.TurboSpeedPercent);
+                }
+                continue;
+            }
+
+            // Skip FIXED (constant 12V chassis) headers unless critical Fail-Safe applies
+            var decision = _safety.Compute(state, vm.ToConfigForTick(), snap, _settings, dt, categoryOverride: vm.EffectiveCategory);
+
+            if (vm.Role == FanRole.Fixed && !decision.IsFailSafeActive)
+            {
+                if (_isUiVisible)
+                {
+                    vm.CurrentTempC = RoundOpt(decision.EffectiveTempC);
+                    vm.TargetPercent = null;
+                    vm.IsFailSafeActive = false;
+                    vm.StatusBadge = "FIXED";
+                }
+                continue;
+            }
+
             if (_isUiVisible)
             {
                 vm.CurrentTempC = RoundOpt(decision.EffectiveTempC);
@@ -527,21 +711,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (anyFailSafe)
             StatusMessage = "FAIL-SAFE 100% — CRITICAL TEMP";
 
-        if (_isUiVisible)
-        {
-            // Update GPU 3-slot vector diagram
-            var g1 = GpuFans.FirstOrDefault(f => f.Index == 1);
-            var g2 = GpuFans.FirstOrDefault(f => f.Index == 2);
-            var g3 = GpuFans.FirstOrDefault(f => f.Index == 3);
-            GpuFan1Active = g1?.IsAvailable ?? false;
-            GpuFan2Active = g2?.IsAvailable ?? false;
-            GpuFan3Active = g3?.IsAvailable ?? false;
-            GpuFan1Rpm = g1?.Rpm ?? 0;
-            GpuFan2Rpm = g2?.Rpm ?? 0;
-            GpuFan3Rpm = g3?.Rpm ?? 0;
-        }
-
-        _onTrayUpdate?.Invoke(snap.Gpu.TemperatureC, snap.Cpu.TemperatureC, anyFailSafe);
+        return anyFailSafe;
     }
 
     private static double? RoundOpt(double? value) =>

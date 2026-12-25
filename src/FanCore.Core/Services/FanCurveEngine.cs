@@ -82,6 +82,23 @@ public static class FanCurveEngine
         return points[^1].SpeedPercent;
     }
 
+    public const double TurboSpeedPercent = 90.0;
+
+    public static bool ShouldApplyGlobalPreset(FanCategory category, FanRole role, bool includeCaseFans)
+    {
+        if (role == FanRole.Fixed)
+            return false;
+
+        return category switch
+        {
+            FanCategory.Gpu => true,
+            FanCategory.Cpu => true,
+            FanCategory.Pump => true,
+            FanCategory.Case => includeCaseFans,
+            _ => false
+        };
+    }
+
     public static List<CurvePoint> CreatePresetCurve(SmartPreset preset, FanCategory category)
     {
         var isCpuLike = category is FanCategory.Cpu or FanCategory.Pump;
@@ -94,14 +111,22 @@ public static class FanCurveEngine
                 new(48, 0),
                 new(52, 32),
                 new(68, 60),
-                new(80, 100)
+                new(80, 95)
+            ],
+            SmartPreset.ZeroRpm =>
+            [
+                new(30, 28),
+                new(50, 35),
+                new(68, 55),
+                new(80, 80),
+                new(88, 100)
             ],
             SmartPreset.Silent => isCpuLike
                 ? [new(30, 25), new(50, 32), new(68, 52), new(80, 78), new(88, 100)]
                 : [new(30, 20), new(50, 28), new(68, 48), new(80, 75), new(88, 100)],
             SmartPreset.Turbo => isCpuLike
-                ? [new(30, 45), new(48, 60), new(62, 80), new(74, 100)]
-                : [new(30, 40), new(48, 58), new(62, 80), new(74, 100)],
+                ? [new(10, TurboSpeedPercent), new(75, TurboSpeedPercent), new(85, 100)]
+                : [new(10, TurboSpeedPercent), new(78, TurboSpeedPercent), new(85, 100)],
             _ => isCpuLike
                 ? [new(30, 30), new(50, 42), new(68, 68), new(82, 100)]
                 : [new(30, 30), new(45, 42), new(65, 68), new(78, 100)]

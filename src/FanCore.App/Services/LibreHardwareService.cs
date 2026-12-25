@@ -218,11 +218,15 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         gpu.VramUsedGb = vramUsedMb.HasValue ? Math.Round(vramUsedMb.Value / 1024.0, 2) : null;
         gpu.VramTotalGb = vramTotalMb.HasValue ? Math.Round(vramTotalMb.Value / 1024.0, 2) : null;
 
-        // Gather fan RPM sensors and control percentage sensors
+        // Gather fan RPM sensors and control percentage sensors (match by Index first, then fallback by position)
         var rpmSensors = hw.Sensors
             .Where(s => s.SensorType == SensorType.Fan)
             .OrderBy(s => s.Index)
             .ToList();
+        var ctrlByIndex = hw.Sensors
+            .Where(s => s.SensorType == SensorType.Control)
+            .GroupBy(s => s.Index)
+            .ToDictionary(g => g.Key, g => g.First());
         var ctrlSensors = hw.Sensors
             .Where(s => s.SensorType == SensorType.Control)
             .OrderBy(s => s.Index)
@@ -232,7 +236,12 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         for (int i = 0; i < count; i++)
         {
             var rpm = i < rpmSensors.Count ? rpmSensors[i] : null;
-            var ctrl = i < ctrlSensors.Count ? ctrlSensors[i] : null;
+            ISensor? ctrl = null;
+            if (rpm is not null)
+                ctrlByIndex.TryGetValue(rpm.Index, out ctrl);
+            if (ctrl is null && i < ctrlSensors.Count)
+                ctrl = ctrlSensors[i];
+
             var fanId = $"gpu-fan-{i + 1}";
 
             if (ctrl?.Control is not null)
@@ -245,7 +254,7 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                 ShortLabel = $"GPU {i + 1}",
                 Category = FanCategory.Gpu,
                 Index = i + 1,
-                IsAvailable = (rpm?.Value.HasValue ?? false) || (ctrl?.Value.HasValue ?? false),
+                IsAvailable = (rpm?.Value.HasValue ?? false) || (ctrl?.Value.HasValue ?? false) || (ctrl?.Control is not null),
                 IsControllable = ctrl?.Control is not null,
                 Rpm = rpm?.Value,
                 Percent = ctrl?.Value
@@ -324,14 +333,15 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                 .ToList();
             var ctrlByIndex = sub.Sensors
                 .Where(s => s.SensorType == SensorType.Control)
-                .ToDictionary(s => s.Index);
+                .GroupBy(s => s.Index)
+                .ToDictionary(g => g.Key, g => g.First());
 
             foreach (var rpm in rpmSensors)
             {
                 ctrlByIndex.TryGetValue(rpm.Index, out var ctrl);
 
-                // Ignore completely disconnected motherboard fan headers reporting 0 RPM and no control change
-                var hasSignal = (rpm.Value is > 0) || (ctrl?.Control is not null && rpm.Index <= 4);
+                // Ignore completely disconnected motherboard fan headers reporting 0 RPM and no control interface
+                var hasSignal = (rpm.Value is > 0) || (ctrl?.Control is not null);
                 if (!hasSignal && rpm.Value is null) continue;
 
                 var category = ClassifyFan(rpm.Name);
@@ -352,7 +362,7 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                     },
                     Category = category,
                     Index = rpm.Index,
-                    IsAvailable = rpm.Value.HasValue && rpm.Value.Value > 0,
+                    IsAvailable = (rpm.Value.HasValue && rpm.Value.Value > 0) || (ctrl?.Control is not null),
                     IsControllable = ctrl?.Control is not null,
                     Rpm = rpm.Value,
                     Percent = ctrl?.Value
