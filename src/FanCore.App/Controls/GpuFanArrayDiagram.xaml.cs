@@ -1,14 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using FanCore.App.Services;
 
 namespace FanCore.App.Controls;
 
 public partial class GpuFanArrayDiagram : UserControl
 {
-    private static readonly SolidColorBrush ActiveBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B)));
-    private static readonly SolidColorBrush AccentBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)));
-    private static readonly SolidColorBrush MutedBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xD1, 0xD5, 0xDB)));
     private static readonly DoubleCollection DashedStroke = Freeze(new DoubleCollection { 2, 2 });
 
     public static readonly DependencyProperty Fan1ActiveProperty =
@@ -37,8 +35,12 @@ public partial class GpuFanArrayDiagram : UserControl
     public GpuFanArrayDiagram()
     {
         InitializeComponent();
+        Loaded += (_, _) => ThemeManager.ThemeChanged += OnThemeChanged;
+        Unloaded += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
         Refresh();
     }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => Refresh();
 
     private static T Freeze<T>(T freezable) where T : Freezable
     {
@@ -62,7 +64,6 @@ public partial class GpuFanArrayDiagram : UserControl
             Slot2Container.Visibility = Fan2Active ? Visibility.Visible : Visibility.Collapsed;
             Slot3Container.Visibility = Fan3Active ? Visibility.Visible : Visibility.Collapsed;
 
-            // Center active slots cleanly inside the GPU shroud (14..172)
             double[] slotsX = activeCount switch
             {
                 1 => [79],
@@ -85,9 +86,13 @@ public partial class GpuFanArrayDiagram : UserControl
             Canvas.SetLeft(Slot3Container, 134);
         }
 
-        ApplySlot(Slot1Ring, Slot1Icon, Slot1Na, Fan1Rotate, Fan1Active, Fan1Rpm);
-        ApplySlot(Slot2Ring, Slot2Icon, Slot2Na, Fan2Rotate, Fan2Active, Fan2Rpm);
-        ApplySlot(Slot3Ring, Slot3Icon, Slot3Na, Fan3Rotate, Fan3Active, Fan3Rpm);
+        var activeBrush = ThemeManager.GetBrush("InkSecondaryBrush", Color.FromRgb(0x94, 0xA3, 0xB8));
+        var accentBrush = ThemeManager.GetBrush("AccentBrush", Color.FromRgb(0x3B, 0x82, 0xF6));
+        var mutedBrush = ThemeManager.GetBrush("LineStrongBrush", Color.FromRgb(0x3B, 0x44, 0x5C));
+
+        ApplySlot(Slot1Ring, Slot1Icon, Slot1Na, Fan1Rotate, Fan1Active, Fan1Rpm, activeBrush, accentBrush, mutedBrush);
+        ApplySlot(Slot2Ring, Slot2Icon, Slot2Na, Fan2Rotate, Fan2Active, Fan2Rpm, activeBrush, accentBrush, mutedBrush);
+        ApplySlot(Slot3Ring, Slot3Icon, Slot3Na, Fan3Rotate, Fan3Active, Fan3Rpm, activeBrush, accentBrush, mutedBrush);
     }
 
     private static void ApplySlot(
@@ -96,19 +101,22 @@ public partial class GpuFanArrayDiagram : UserControl
         TextBlock naText,
         RotateTransform rotate,
         bool active,
-        double rpm)
+        double rpm,
+        Brush activeBrush,
+        Brush accentBrush,
+        Brush mutedBrush)
     {
         if (!active)
         {
-            ring.Stroke = MutedBrush;
+            ring.Stroke = mutedBrush;
             ring.StrokeDashArray = DashedStroke;
-            icon.Stroke = MutedBrush;
+            icon.Stroke = mutedBrush;
             naText.Visibility = Visibility.Visible;
             return;
         }
 
         ring.StrokeDashArray = null;
-        var brush = rpm > 50 ? AccentBrush : ActiveBrush;
+        var brush = rpm > 50 ? accentBrush : activeBrush;
         ring.Stroke = brush;
         icon.Stroke = brush;
         naText.Visibility = Visibility.Collapsed;

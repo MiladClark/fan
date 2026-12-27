@@ -23,6 +23,15 @@
     <Geometry x:Key="IconEdit">M4,20 H8 L19,9 L15,5 L4,16 Z M13,7 L17,11</Geometry>
     <Geometry x:Key="IconEyeOff">M3,3 L21,21 M10.6,10.6 a2,2 0 0,0 2.8,2.8 M9.9,5.1 A10.5,10.5 0 0,1 12,5 C17,5 21,9 22,12 C21.5,13.5 20.5,15.2 19,16.5 M6.6,6.6 C4.4,8 2.8,10 2,12 C3,15 7,19 12,19 C13.5,19 14.9,18.7 16.2,18.1</Geometry>
     <Geometry x:Key="IconCheck">M5,13 L9,17 L19,7</Geometry>
+    <Geometry x:Key="IconDashboard">M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z</Geometry>
+    <Geometry x:Key="IconSun">M12,8 a4,4 0 1,0 0,8 a4,4 0 1,0 0,-8 M12,2 V4 M12,20 V22 M4.93,4.93 L6.34,6.34 M17.66,17.66 L19.07,19.07 M2,12 H4 M20,12 H22 M4.93,19.07 L6.34,17.66 M17.66,6.34 L19.07,4.93</Geometry>
+    <Geometry x:Key="IconMoon">M21,12.79 A9,9 0 1,1 11.21,3 A7,7 0 0,0 21,12.79 Z</Geometry>
+    <Geometry x:Key="IconMinimize">M5,12 H19</Geometry>
+    <Geometry x:Key="IconMaximize">M5,5 H19 V19 H5 Z</Geometry>
+    <Geometry x:Key="IconChevronDown">M6,9 L12,15 L18,9</Geometry>
+    <Geometry x:Key="IconBolt">M13,2 L4,14 H12 L11,22 L20,10 H12 Z</Geometry>
+    <Geometry x:Key="IconRefresh">M21,12 A9,9 0 1,1 18.3,5.6 M21,4 V9 H16</Geometry>
 
 </ResourceDictionary>
+
 

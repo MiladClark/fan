@@ -3,20 +3,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FlowDirection="LeftToRight"
              SnapsToDevicePixels="True"
-             MinHeight="170">
-    <Border BorderBrush="#E2E4E9" BorderThickness="1" CornerRadius="3" Background="#FFFFFF" Padding="6,6,8,5">
+             MinHeight="176">
+    <Border BorderBrush="{DynamicResource LineSubtleBrush}" BorderThickness="1" CornerRadius="8" Background="{DynamicResource SurfaceElevatedBrush}" Padding="8,8,10,6">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Interactive SVG-style linear grid (10-100°C x 0-100%) -->
+            <!-- Interactive gradient curve canvas (10-100°C x 0-100%) -->
             <Canvas x:Name="ChartCanvas"
                     Grid.Row="0"
-                    Background="#FFFFFF"
+                    Background="Transparent"
                     ClipToBounds="False"
-                    MinHeight="135"
+                    MinHeight="138"
                     SizeChanged="OnCanvasSizeChanged"
                     MouseLeftButtonDown="OnCanvasLeftDown"
                     MouseMove="OnCanvasMouseMove"
@@ -33,24 +33,23 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse Width="6" Height="6" Fill="#2563EB" Margin="0,0,4,0" />
-                    <TextBlock Text="SPD" FontSize="9" FontWeight="Bold" Foreground="#9CA3AF" Margin="0,0,4,0" />
-                    <TextBlock x:Name="SpeedReadout" Text="--%" FontSize="11" FontWeight="Bold" Foreground="#111827" Typography.NumeralAlignment="Tabular" />
+                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,5,0" />
+                    <TextBlock Text="SPD" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource InkMutedBrush}" Margin="0,0,4,0" />
+                    <TextBlock x:Name="SpeedReadout" Text="--%" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource InkBrush}" Typography.NumeralAlignment="Tabular" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-                    <TextBlock Text="TMP" FontSize="9" FontWeight="Bold" Foreground="#9CA3AF" Margin="0,0,4,0" />
-                    <TextBlock x:Name="TempReadout" Text="--°C" FontSize="11" FontWeight="Bold" Foreground="#111827" Typography.NumeralAlignment="Tabular" />
+                    <TextBlock Text="TMP" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource InkMutedBrush}" Margin="0,0,4,0" />
+                    <TextBlock x:Name="TempReadout" Text="--°C" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource InkBrush}" Typography.NumeralAlignment="Tabular" />
                 </StackPanel>
 
                 <TextBlock x:Name="HintReadout"
                            Grid.Column="3"
                            Text="LMB + / RMB -"
                            FontSize="9"
-                           Foreground="#9CA3AF"
+                           Foreground="{DynamicResource InkMutedBrush}"
                            VerticalAlignment="Center" />
             </Grid>
         </Grid>
     </Border>
 </UserControl>
-

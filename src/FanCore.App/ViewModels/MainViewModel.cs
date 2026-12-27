@@ -90,6 +90,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isFailSafeActive;
     private int _activeProfileSlot = 1;
     private string _activeGlobalPreset = "Auto";
+    private string _activePage = "Dashboard";
     private bool _isSettingsOpen;
     private bool _isAutoTuneOpen;
     private bool _isStartupEnabled;
@@ -132,9 +133,38 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<FanProfile> ProfilesSnapshot => _settings.Profiles;
 
     public bool IsPersian => string.Equals(_settings.Language, "fa", StringComparison.OrdinalIgnoreCase);
+    public bool IsDarkTheme => !string.Equals(_settings.Theme, "light", StringComparison.OrdinalIgnoreCase);
+    public string ThemeKey => _settings.Theme;
     public FlowDirection UiFlowDirection => IsPersian ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
+    public string ActivePage
+    {
+        get => _activePage;
+        set
+        {
+            if (SetProperty(ref _activePage, value))
+            {
+                OnPropertyChanged(nameof(IsDashboardPage));
+                OnPropertyChanged(nameof(IsFansPage));
+                OnPropertyChanged(nameof(IsSettingsPage));
+                if (value == "Settings")
+                {
+                    _isStartupEnabled = StartupManager.IsEnabled();
+                    _settings.StartWithWindows = _isStartupEnabled;
+                    OnPropertyChanged(nameof(StartWithWindows));
+                }
+            }
+        }
+    }
+
+    public bool IsDashboardPage { get => ActivePage == "Dashboard"; set { if (value) ActivePage = "Dashboard"; } }
+    public bool IsFansPage { get => ActivePage == "Fans"; set { if (value) ActivePage = "Fans"; } }
+    public bool IsSettingsPage { get => ActivePage == "Settings"; set { if (value) ActivePage = "Settings"; } }
+
     // Localized crisp labels (EN / FA)
+    public string LblNavDashboard => IsPersian ? "داشبورد" : "Dashboard";
+    public string LblNavFans => IsPersian ? "فن‌ها" : "Fans";
+    public string LblNavSettings => IsPersian ? "تنظیمات" : "Settings";
     public string LblAutoCurve => IsPersian ? "منحنی خودکار" : "AUTO-CURVE";
     public string LblAllAuto => IsPersian ? "همه خودکار" : "ALL AUTO";
     public string LblSettingsTitle => IsPersian ? "تنظیمات و ایمنی" : "SETTINGS & SAFETY";
@@ -559,6 +589,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand ApplyAutoTuneCommand { get; }
     public ICommand SetRefreshCommand { get; }
     public ICommand ToggleLanguageCommand { get; }
+    public ICommand ToggleThemeCommand { get; }
     public ICommand RescanHardwareCommand { get; }
     public ICommand ExportSettingsCommand { get; }
     public ICommand ImportSettingsCommand { get; }
@@ -606,7 +637,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 ApplyGlobalPreset(preset);
         });
         RestoreAllAutoCommand = new RelayCommand(RestoreAllAuto);
-        ToggleSettingsCommand = new RelayCommand(() => { IsAutoTuneOpen = false; IsSettingsOpen = !IsSettingsOpen; });
+        ToggleSettingsCommand = new RelayCommand(() => { IsAutoTuneOpen = false; ActivePage = ActivePage == "Settings" ? "Dashboard" : "Settings"; });
         ToggleAutoTuneCommand = new RelayCommand(() => { IsSettingsOpen = false; IsAutoTuneOpen = !IsAutoTuneOpen; });
         CloseOverlaysCommand = new RelayCommand(() =>
         {
@@ -622,6 +653,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 RefreshIntervalMs = parsed;
         });
         ToggleLanguageCommand = new RelayCommand(ToggleLanguage);
+        ToggleThemeCommand = new RelayCommand(ToggleTheme);
         RescanHardwareCommand = new RelayCommand(RescanHardware);
         ExportSettingsCommand = new RelayCommand(ExportSettings);
         ImportSettingsCommand = new RelayCommand(ImportSettings);
@@ -771,11 +803,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsEditingBoardTitle));
     }
 
+    private void ToggleTheme()
+    {
+        _settings.Theme = IsDarkTheme ? ThemeManager.LightThemeKey : ThemeManager.DarkThemeKey;
+        ThemeManager.ApplyTheme(_settings.Theme, Application.Current?.MainWindow);
+        OnPropertyChanged(nameof(IsDarkTheme));
+        OnPropertyChanged(nameof(ThemeKey));
+        SaveSettings();
+    }
+
     private void ToggleLanguage()
     {
         _settings.Language = IsPersian ? "en" : "fa";
         OnPropertyChanged(nameof(IsPersian));
         OnPropertyChanged(nameof(UiFlowDirection));
+        OnPropertyChanged(nameof(LblNavDashboard));
+        OnPropertyChanged(nameof(LblNavFans));
+        OnPropertyChanged(nameof(LblNavSettings));
         OnPropertyChanged(nameof(LblAutoCurve));
         OnPropertyChanged(nameof(LblAllAuto));
         OnPropertyChanged(nameof(LblSettingsTitle));
@@ -1368,6 +1412,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(BoardSectionTitle));
         OnPropertyChanged(nameof(IsPersian));
         OnPropertyChanged(nameof(UiFlowDirection));
+        OnPropertyChanged(nameof(IsDarkTheme));
+        OnPropertyChanged(nameof(ThemeKey));
+        ThemeManager.ApplyTheme(_settings.Theme, Application.Current?.MainWindow);
     }
 
     private void RequestPoll(bool force = false)

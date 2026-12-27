@@ -48,6 +48,7 @@ public partial class App : Application
 
         var settingsStore = new SettingsStore();
         var loadedSettings = settingsStore.Load();
+        ThemeManager.ApplyTheme(loadedSettings.Theme);
 
         _hardware = CreateHardwareService(loadedSettings.PreferSimulationMode);
 
@@ -70,6 +71,7 @@ public partial class App : Application
 
         _mainWindow = new MainWindow(_viewModel, ShouldMinimizeToTray);
         MainWindow = _mainWindow;
+        _mainWindow.SourceInitialized += (_, _) => ThemeManager.ApplyWindowChrome(_mainWindow, ThemeManager.IsDark);
 
         bool startMinimized = e.Args.Any(a => a.Equals(StartupManager.MinimizedArg, StringComparison.OrdinalIgnoreCase));
         if (startMinimized && loadedSettings.StartMinimizedToTray)

@@ -12,7 +12,7 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly Func<bool> _shouldMinimizeToTray;
-    private UniformGrid? _fansGrid;
+    private readonly List<UniformGrid> _fansGrids = new();
 
     public MainWindow(MainViewModel viewModel, Func<bool> shouldMinimizeToTray)
     {
@@ -22,10 +22,21 @@ public partial class MainWindow : Window
         _shouldMinimizeToTray = shouldMinimizeToTray;
 
         IsVisibleChanged += (_, _) => UpdateUiActivity();
-        StateChanged += (_, _) => UpdateUiActivity();
+        StateChanged += (_, _) =>
+        {
+            UpdateUiActivity();
+            BorderThickness = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+        };
         SizeChanged += (_, _) => UpdateFanGridColumns();
         _viewModel.VisibleFans.CollectionChanged += (_, _) => UpdateFanGridColumns();
     }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeClick(object sender, RoutedEventArgs e)
+        => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
     private void UpdateUiActivity()
     {
@@ -35,27 +46,30 @@ public partial class MainWindow : Window
 
     private void OnFansGridLoaded(object sender, RoutedEventArgs e)
     {
-        _fansGrid = sender as UniformGrid;
+        if (sender is UniformGrid ug && !_fansGrids.Contains(ug))
+            _fansGrids.Add(ug);
         UpdateFanGridColumns();
     }
 
     private void UpdateFanGridColumns()
     {
-        if (_fansGrid is null) return;
         int count = _viewModel.VisibleFans.Count;
-        double width = ActualWidth > 0 ? ActualWidth : Width;
-        int maxCols = width >= 1520 ? 4 : (width >= 1120 ? 3 : (width >= 760 ? 2 : 1));
-        _fansGrid.Columns = count <= 0 ? 1 : Math.Min(count, maxCols);
+        double width = (ActualWidth > 0 ? ActualWidth : Width) - 220; // subtract sidebar
+        int maxCols = width >= 1320 ? 3 : (width >= 760 ? 2 : 1);
 
-        if (count == 1)
+        foreach (var grid in _fansGrids)
         {
-            _fansGrid.MaxWidth = 560;
-            _fansGrid.HorizontalAlignment = HorizontalAlignment.Left;
-        }
-        else
-        {
-            _fansGrid.MaxWidth = double.PositiveInfinity;
-            _fansGrid.HorizontalAlignment = HorizontalAlignment.Stretch;
+            grid.Columns = count <= 0 ? 1 : Math.Min(count, maxCols);
+            if (count == 1)
+            {
+                grid.MaxWidth = 580;
+                grid.HorizontalAlignment = HorizontalAlignment.Left;
+            }
+            else
+            {
+                grid.MaxWidth = double.PositiveInfinity;
+                grid.HorizontalAlignment = HorizontalAlignment.Stretch;
+            }
         }
     }
 

@@ -94,6 +94,7 @@ public sealed class SettingsStore
         settings.TurboSpeedPercent = Math.Clamp(settings.TurboSpeedPercent, 60.0, 100.0);
         settings.MinimumCpuFanPercent = Math.Clamp(settings.MinimumCpuFanPercent, 15, 60);
         settings.Language = string.Equals(settings.Language, "fa", StringComparison.OrdinalIgnoreCase) ? "fa" : "en";
+        settings.Theme = string.Equals(settings.Theme, "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark";
 
         settings.FanRoles = settings.FanRoles is null
             ? new(StringComparer.OrdinalIgnoreCase)

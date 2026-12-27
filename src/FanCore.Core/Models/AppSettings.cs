@@ -37,6 +37,7 @@ public sealed class AppSettings
     public bool IncludeCaseFansInGlobalPresets { get; set; }
     public bool PreferSimulationMode { get; set; }
     public string Language { get; set; } = "en";
+    public string Theme { get; set; } = "dark";
     public Dictionary<string, FanRole> FanRoles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> FanDisplayNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> SectionNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);

@@ -3,18 +3,18 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FlowDirection="LeftToRight"
              SnapsToDevicePixels="True">
-    <Viewbox Stretch="Uniform" MaxWidth="112" MaxHeight="112">
+    <Viewbox Stretch="Uniform" MaxWidth="116" MaxHeight="116">
         <Grid Width="108" Height="108">
-            <!-- Hairline background ring -->
-            <Ellipse Width="96" Height="96"
-                     Stroke="#E5E7EB" StrokeThickness="2"
+            <!-- Soft background track ring -->
+            <Ellipse Width="92" Height="92"
+                     Stroke="{DynamicResource TrackBrush}" StrokeThickness="6"
                      Fill="Transparent"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-            <!-- Active arc rendered via PathGeometry -->
+            <!-- Active thick rounded arc -->
             <Path x:Name="ArcPath"
-                  Stroke="#18181B"
-                  StrokeThickness="2.5"
+                  Stroke="{DynamicResource AccentBrush}"
+                  StrokeThickness="6"
                   StrokeStartLineCap="Round"
                   StrokeEndLineCap="Round"
                   Fill="Transparent" />
@@ -24,27 +24,29 @@
                 <TextBlock x:Name="RpmText"
                            Text="0"
                            FontSize="20"
-                           FontWeight="Light"
-                           Foreground="#111827"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource InkBrush}"
                            HorizontalAlignment="Center"
                            Typography.NumeralAlignment="Tabular" />
                 <TextBlock Text="RPM"
-                           FontSize="8"
+                           FontSize="7.5"
                            FontWeight="Bold"
-                           Foreground="#9CA3AF"
+                           Foreground="{DynamicResource InkMutedBrush}"
                            HorizontalAlignment="Center"
-                           Margin="0,-2,0,2" />
+                           Margin="0,-2,0,3" />
                 <TextBlock x:Name="LabelText"
                            Text="FAN"
                            FontSize="8.5"
                            FontWeight="SemiBold"
-                           Foreground="#4B5563"
-                           HorizontalAlignment="Center" />
+                           Foreground="{DynamicResource InkSecondaryBrush}"
+                           HorizontalAlignment="Center"
+                           MaxWidth="64"
+                           TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="PercentText"
                            Text="0%"
-                           FontSize="9"
-                           FontWeight="SemiBold"
-                           Foreground="#2563EB"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource AccentBrush}"
                            HorizontalAlignment="Center"
                            Typography.NumeralAlignment="Tabular" />
             </StackPanel>

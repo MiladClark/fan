@@ -6,23 +6,21 @@
              SnapsToDevicePixels="True">
     <Viewbox Stretch="Uniform">
         <Canvas x:Name="RootCanvas" Width="184" Height="56">
-            <!-- Minimal flat linear GPU bracket & shroud outline -->
-            <Polyline Points="8,6 14,6 14,50" Stroke="#18181B" StrokeThickness="1.5" Fill="Transparent" />
+            <Polyline Points="8,6 14,6 14,50" Stroke="{DynamicResource LineStrongBrush}" StrokeThickness="1.7" Fill="Transparent" />
             <Rectangle x:Name="ShroudRect" Canvas.Left="14" Canvas.Top="10" Width="158" Height="36"
-                       RadiusX="3" RadiusY="3"
-                       Stroke="#18181B" StrokeThickness="1.5" Fill="#FFFFFF" />
-            <!-- PCIe gold-finger style minimal linear pins -->
-            <Line X1="34" Y1="46" X2="34" Y2="51" Stroke="#9CA3AF" StrokeThickness="1.5" />
-            <Line X1="40" Y1="46" X2="40" Y2="51" Stroke="#9CA3AF" StrokeThickness="1.5" />
-            <Line X1="46" Y1="46" X2="46" Y2="51" Stroke="#9CA3AF" StrokeThickness="1.5" />
-            <Line X1="58" Y1="46" X2="88" Y2="46" Stroke="#18181B" StrokeThickness="2" />
+                       RadiusX="5" RadiusY="5"
+                       Stroke="{DynamicResource LineStrongBrush}" StrokeThickness="1.5" Fill="{DynamicResource SurfaceElevatedBrush}" />
+            <Line X1="34" Y1="46" X2="34" Y2="51" Stroke="{DynamicResource InkMutedBrush}" StrokeThickness="1.5" />
+            <Line X1="40" Y1="46" X2="40" Y2="51" Stroke="{DynamicResource InkMutedBrush}" StrokeThickness="1.5" />
+            <Line X1="46" Y1="46" X2="46" Y2="51" Stroke="{DynamicResource InkMutedBrush}" StrokeThickness="1.5" />
+            <Line X1="58" Y1="46" X2="88" Y2="46" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" />
 
             <!-- Fan Slot 1 -->
             <Grid x:Name="Slot1Container" Canvas.Left="24" Canvas.Top="14" Width="28" Height="28">
-                <Ellipse x:Name="Slot1Ring" Stroke="#18181B" StrokeThickness="1.25" Fill="Transparent" />
+                <Ellipse x:Name="Slot1Ring" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" Fill="Transparent" />
                 <Path x:Name="Slot1Icon"
                       Data="{StaticResource IconFan}"
-                      Stroke="#18181B" StrokeThickness="1.4"
+                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"
                       Stretch="Uniform" Margin="4"
                       RenderTransformOrigin="0.5,0.5">
                     <Path.RenderTransform>
@@ -31,17 +29,17 @@
                 </Path>
                 <TextBlock x:Name="Slot1Na"
                            Text="N/A" FontSize="6.5" FontWeight="Bold"
-                           Foreground="#9CA3AF" Visibility="Collapsed"
+                           Foreground="{DynamicResource InkMutedBrush}" Visibility="Collapsed"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Background="#FFFFFF" Padding="1,0" />
+                           Background="{DynamicResource SurfaceElevatedBrush}" Padding="1,0" />
             </Grid>
 
             <!-- Fan Slot 2 -->
             <Grid x:Name="Slot2Container" Canvas.Left="79" Canvas.Top="14" Width="28" Height="28">
-                <Ellipse x:Name="Slot2Ring" Stroke="#18181B" StrokeThickness="1.25" Fill="Transparent" />
+                <Ellipse x:Name="Slot2Ring" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.4" Fill="Transparent" />
                 <Path x:Name="Slot2Icon"
                       Data="{StaticResource IconFan}"
-                      Stroke="#18181B" StrokeThickness="1.4"
+                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"
                       Stretch="Uniform" Margin="4"
                       RenderTransformOrigin="0.5,0.5">
                     <Path.RenderTransform>
@@ -50,17 +48,17 @@
                 </Path>
                 <TextBlock x:Name="Slot2Na"
                            Text="N/A" FontSize="6.5" FontWeight="Bold"
-                           Foreground="#9CA3AF" Visibility="Collapsed"
+                           Foreground="{DynamicResource InkMutedBrush}" Visibility="Collapsed"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Background="#FFFFFF" Padding="1,0" />
+                           Background="{DynamicResource SurfaceElevatedBrush}" Padding="1,0" />
             </Grid>
 
             <!-- Fan Slot 3 -->
             <Grid x:Name="Slot3Container" Canvas.Left="134" Canvas.Top="14" Width="28" Height="28">
-                <Ellipse x:Name="Slot3Ring" Stroke="#D1D5DB" StrokeThickness="1.25" StrokeDashArray="2 2" Fill="Transparent" />
+                <Ellipse x:Name="Slot3Ring" Stroke="{DynamicResource LineStrongBrush}" StrokeThickness="1.3" StrokeDashArray="2 2" Fill="Transparent" />
                 <Path x:Name="Slot3Icon"
                       Data="{StaticResource IconFan}"
-                      Stroke="#D1D5DB" StrokeThickness="1.3"
+                      Stroke="{DynamicResource LineStrongBrush}" StrokeThickness="1.4"
                       Stretch="Uniform" Margin="4"
                       RenderTransformOrigin="0.5,0.5">
                     <Path.RenderTransform>
@@ -69,9 +67,9 @@
                 </Path>
                 <TextBlock x:Name="Slot3Na"
                            Text="N/A" FontSize="6.5" FontWeight="Bold"
-                           Foreground="#9CA3AF" Visibility="Collapsed"
+                           Foreground="{DynamicResource InkMutedBrush}" Visibility="Collapsed"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Background="#FFFFFF" Padding="1,0" />
+                           Background="{DynamicResource SurfaceElevatedBrush}" Padding="1,0" />
             </Grid>
         </Canvas>
     </Viewbox>

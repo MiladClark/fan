@@ -1,18 +1,13 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using FanCore.App.Services;
 
 namespace FanCore.App.Controls;
 
 public partial class CircularRpmGauge : UserControl
 {
-    private static readonly SolidColorBrush InkBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x11, 0x18, 0x27)));
-    private static readonly SolidColorBrush ArcNormalBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B)));
-    private static readonly SolidColorBrush ArcWarnBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06)));
-    private static readonly SolidColorBrush ArcAlertBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26)));
-    private static readonly SolidColorBrush AccentBlueBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)));
-    private static readonly SolidColorBrush MutedBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)));
-    private static readonly EllipseGeometry FullCircleGeometry = Freeze(new EllipseGeometry(new Point(54, 54), 48, 48));
+    private static readonly EllipseGeometry FullCircleGeometry = Freeze(new EllipseGeometry(new Point(54, 54), 46, 46));
 
     public static readonly DependencyProperty RpmProperty =
         DependencyProperty.Register(nameof(Rpm), typeof(double?), typeof(CircularRpmGauge),
@@ -49,12 +44,16 @@ public partial class CircularRpmGauge : UserControl
     public CircularRpmGauge()
     {
         InitializeComponent();
+        Loaded += (_, _) => ThemeManager.ThemeChanged += OnThemeChanged;
+        Unloaded += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) UpdateVisual(force: true);
         };
         UpdateVisual(force: true);
     }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => UpdateVisual(force: true);
 
     private static T Freeze<T>(T freezable) where T : Freezable
     {
@@ -92,25 +91,33 @@ public partial class CircularRpmGauge : UserControl
 
         LabelText.Text = label;
 
+        var inkBrush = ThemeManager.GetBrush("InkBrush", Color.FromRgb(0xF1, 0xF5, 0xF9));
+        var mutedBrush = ThemeManager.GetBrush("InkMutedBrush", Color.FromRgb(0x64, 0x74, 0x8B));
+        var accentBrush = ThemeManager.GetBrush("AccentBrush", Color.FromRgb(0x3B, 0x82, 0xF6));
+        var okBrush = ThemeManager.GetBrush("OkBrush", Color.FromRgb(0x22, 0xC5, 0x5E));
+        var warnBrush = ThemeManager.GetBrush("WarnBrush", Color.FromRgb(0xF5, 0x9E, 0x0B));
+        var alertBrush = ThemeManager.GetBrush("DangerBrush", Color.FromRgb(0xEF, 0x44, 0x44));
+
         if (!IsAvailable)
         {
             RpmText.Text = "N/A";
-            RpmText.Foreground = MutedBrush;
+            RpmText.Foreground = mutedBrush;
             PercentText.Text = "--";
-            PercentText.Foreground = MutedBrush;
+            PercentText.Foreground = mutedBrush;
             ArcPath.Data = null;
             return;
         }
 
-        RpmText.Foreground = InkBrush;
+        RpmText.Foreground = inkBrush;
         RpmText.Text = rpmRounded != int.MinValue ? rpmRounded.ToString() : "--";
 
         var pct = pctRounded != int.MinValue ? pctRounded : 0;
         PercentText.Text = pctRounded != int.MinValue ? $"{pct}%" : "--";
 
-        PercentText.Foreground = IsAlert ? ArcAlertBrush : AccentBlueBrush;
-        ArcPath.Stroke = IsAlert ? ArcAlertBrush : (pct >= 85 ? ArcWarnBrush : ArcNormalBrush);
-        ArcPath.Data = BuildArcGeometry(center: 54, radius: 48, percent: pct);
+        var activeColor = IsAlert ? alertBrush : (pct >= 85 ? warnBrush : (pct <= 45 && pct > 0 ? okBrush : accentBrush));
+        PercentText.Foreground = activeColor;
+        ArcPath.Stroke = activeColor;
+        ArcPath.Data = BuildArcGeometry(center: 54, radius: 46, percent: pct);
     }
 
     private static Geometry? BuildArcGeometry(double center, double radius, double percent)
