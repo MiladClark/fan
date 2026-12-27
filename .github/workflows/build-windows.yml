@@ -36,6 +36,8 @@ jobs:
           --self-contained false
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
           -o publish/win-x64
       - name: Upload FanCore Windows Artifact
         uses: actions/upload-artifact@v4
