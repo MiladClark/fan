@@ -54,6 +54,7 @@ public sealed class MotherboardSnapshot
     public double? VrmTempC { get; set; }
     public double? ChipsetTempC { get; set; }
     public double? NvmeTempC { get; set; }
+    public List<TempReading> StorageTemps { get; set; } = new();
     public List<TempReading> ExtraTemperatures { get; set; } = new();
 }
 
@@ -66,6 +67,8 @@ public sealed class FanChannelState
     public int Index { get; set; }
     public bool IsAvailable { get; set; }
     public bool IsControllable { get; set; }
+    public bool HasRpmSensor { get; set; }
+    public bool HasControlInterface { get; set; }
     public double? Rpm { get; set; }
     public double? Percent { get; set; }
 }

@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using FanCore.Core.Models;
 
 namespace FanCore.App.Services;
 
@@ -9,48 +10,100 @@ public sealed class TrayIconService : IDisposable
     private readonly NotifyIcon _notifyIcon;
     private readonly Action _showWindow;
     private readonly Action<int> _selectProfile;
+    private readonly Action<SmartPreset> _applyPreset;
     private readonly Action _restoreAuto;
     private readonly Action _exitApp;
+    private readonly ToolStripMenuItem[] _profileItems = new ToolStripMenuItem[3];
+    private readonly ToolStripMenuItem _openItem;
+    private readonly ToolStripMenuItem _presetsMenu;
+    private readonly ToolStripMenuItem _autoItem;
+    private readonly ToolStripMenuItem _exitItem;
+
     private Icon? _currentIcon;
     private int _lastRenderedTemp = int.MinValue;
     private int _lastGpuTemp = int.MinValue;
     private int _lastCpuTemp = int.MinValue;
     private bool _lastAlert;
+    private bool _lastUsedCpuFallback;
+    private bool _disposed;
 
     public TrayIconService(
         Action showWindow,
         Action<int> selectProfile,
+        Action<SmartPreset> applyPreset,
         Action restoreAuto,
         Action exitApp)
     {
         _showWindow = showWindow;
         _selectProfile = selectProfile;
+        _applyPreset = applyPreset;
         _restoreAuto = restoreAuto;
         _exitApp = exitApp;
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Open FanCore", null, (_, _) => _showWindow());
+        _openItem = new ToolStripMenuItem("Open FanCore", null, (_, _) => _showWindow());
+        menu.Items.Add(_openItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Profile 1", null, (_, _) => _selectProfile(1));
-        menu.Items.Add("Profile 2", null, (_, _) => _selectProfile(2));
-        menu.Items.Add("Profile 3", null, (_, _) => _selectProfile(3));
+
+        for (int i = 0; i < 3; i++)
+        {
+            var slot = i + 1;
+            var item = new ToolStripMenuItem($"Profile {slot}", null, (_, _) => _selectProfile(slot));
+            _profileItems[i] = item;
+            menu.Items.Add(item);
+        }
+
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("All Fans AUTO", null, (_, _) => _restoreAuto());
-        menu.Items.Add("Exit", null, (_, _) => _exitApp());
+
+        _presetsMenu = new ToolStripMenuItem("Presets");
+        _presetsMenu.DropDownItems.Add("ZERO", null, (_, _) => _applyPreset(SmartPreset.ZeroRpm));
+        _presetsMenu.DropDownItems.Add("SILENT", null, (_, _) => _applyPreset(SmartPreset.Silent));
+        _presetsMenu.DropDownItems.Add("BALANCED", null, (_, _) => _applyPreset(SmartPreset.Balanced));
+        _presetsMenu.DropDownItems.Add("TURBO", null, (_, _) => _applyPreset(SmartPreset.Turbo));
+        menu.Items.Add(_presetsMenu);
+
+        _autoItem = new ToolStripMenuItem("All Fans AUTO", null, (_, _) => _restoreAuto());
+        _exitItem = new ToolStripMenuItem("Exit", null, (_, _) => _exitApp());
+        menu.Items.Add(_autoItem);
+        menu.Items.Add(_exitItem);
 
         _notifyIcon = new NotifyIcon
         {
             Visible = true,
             Text = "FanCore",
             ContextMenuStrip = menu,
-            Icon = CreateTempIcon(null, false)
+            Icon = CreateTempIcon(null, isAlert: false, isCpuSource: false)
         };
         _currentIcon = _notifyIcon.Icon;
         _notifyIcon.DoubleClick += (_, _) => _showWindow();
     }
 
+    public void UpdateProfiles(IReadOnlyList<FanProfile> profiles, int activeSlot)
+    {
+        if (_disposed) return;
+        for (int i = 0; i < 3; i++)
+        {
+            var slot = i + 1;
+            var p = profiles.FirstOrDefault(x => x.Slot == slot);
+            var label = string.IsNullOrWhiteSpace(p?.Name) ? slot.ToString() : p!.Name.Trim();
+            _profileItems[i].Text = label == slot.ToString() ? $"Profile {slot}" : $"{slot} · {label}";
+            _profileItems[i].Checked = slot == activeSlot;
+        }
+    }
+
+    public void UpdateLanguage(bool isPersian)
+    {
+        if (_disposed) return;
+        _openItem.Text = isPersian ? "باز کردن FanCore" : "Open FanCore";
+        _presetsMenu.Text = isPersian ? "حالت‌های سریع" : "Presets";
+        _autoItem.Text = isPersian ? "همه فن‌ها AUTO" : "All Fans AUTO";
+        _exitItem.Text = isPersian ? "خروج" : "Exit";
+    }
+
     public void UpdateTelemetry(double? gpuTempC, double? cpuTempC, bool isAlert)
     {
+        if (_disposed) return;
+
         var gInt = gpuTempC.HasValue ? (int)Math.Round(gpuTempC.Value) : -1;
         var cInt = cpuTempC.HasValue ? (int)Math.Round(cpuTempC.Value) : -1;
 
@@ -62,13 +115,15 @@ public sealed class TrayIconService : IDisposable
             _notifyIcon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
         }
 
+        var useCpu = gInt < 0 && cInt >= 0;
         var primary = gInt >= 0 ? gInt : cInt;
-        if (primary == _lastRenderedTemp && isAlert == _lastAlert)
+        if (primary == _lastRenderedTemp && isAlert == _lastAlert && useCpu == _lastUsedCpuFallback)
             return;
 
         _lastRenderedTemp = primary;
         _lastAlert = isAlert;
-        var nextIcon = CreateTempIcon(primary >= 0 ? primary : null, isAlert);
+        _lastUsedCpuFallback = useCpu;
+        var nextIcon = CreateTempIcon(primary >= 0 ? primary : null, isAlert, useCpu);
         var oldIcon = _currentIcon;
         _currentIcon = nextIcon;
         _notifyIcon.Icon = nextIcon;
@@ -77,6 +132,8 @@ public sealed class TrayIconService : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _notifyIcon.Visible = false;
         _currentIcon?.Dispose();
         _notifyIcon.Dispose();
@@ -85,20 +142,25 @@ public sealed class TrayIconService : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern bool DestroyIcon(IntPtr handle);
 
-    private static Icon CreateTempIcon(int? tempC, bool isAlert)
+    private static Icon CreateTempIcon(int? tempC, bool isAlert, bool isCpuSource)
     {
         using var bmp = new Bitmap(32, 32);
         using var g = Graphics.FromImage(bmp);
-        g.Clear(isAlert ? Color.FromArgb(220, 38, 38) : Color.White);
+        var bg = isAlert ? Color.FromArgb(220, 38, 38) : Color.White;
+        var border = isAlert ? Color.FromArgb(185, 28, 28) : (isCpuSource ? Color.FromArgb(37, 99, 235) : Color.FromArgb(24, 24, 27));
+        g.Clear(bg);
 
-        using var borderPen = new Pen(isAlert ? Color.FromArgb(185, 28, 28) : Color.FromArgb(24, 24, 27), 2);
+        using var borderPen = new Pen(border, 2);
         g.DrawRectangle(borderPen, 1, 1, 29, 29);
 
-        var label = tempC.HasValue ? Math.Clamp(tempC.Value, 0, 99).ToString() : "--";
-        using var font = new Font("Segoe UI", 13, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var brush = new SolidColorBrushWrapper(isAlert ? Color.White : Color.FromArgb(17, 24, 39));
+        var label = tempC.HasValue
+            ? (tempC.Value >= 100 ? "99+" : Math.Clamp(tempC.Value, 0, 99).ToString())
+            : "--";
+        var fontSize = label.Length >= 3 ? 11f : 13.5f;
+        using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var brush = new SolidBrush(isAlert ? Color.White : Color.FromArgb(17, 24, 39));
         var size = g.MeasureString(label, font);
-        g.DrawString(label, font, brush.Brush, (32 - size.Width) / 2f, (32 - size.Height) / 2f);
+        g.DrawString(label, font, brush, (32 - size.Width) / 2f, (32 - size.Height) / 2f);
 
         var hIcon = bmp.GetHicon();
         try
@@ -110,12 +172,5 @@ public sealed class TrayIconService : IDisposable
         {
             DestroyIcon(hIcon);
         }
-    }
-
-    private sealed class SolidColorBrushWrapper : IDisposable
-    {
-        public SolidBrush Brush { get; }
-        public SolidColorBrushWrapper(Color color) => Brush = new SolidBrush(color);
-        public void Dispose() => Brush.Dispose();
     }
 }

@@ -79,7 +79,15 @@ public sealed class SimulationHardwareService : IHardwareMonitorService
                 SystemTempC = Math.Round(34 + slowWave * 2, 0),
                 VrmTempC = Math.Round(43 + slowWave * 4, 0),
                 ChipsetTempC = Math.Round(48 + slowWave * 3, 0),
-                NvmeTempC = Math.Round(39 + slowWave * 2, 0)
+                NvmeTempC = Math.Round(39 + slowWave * 2, 0),
+                StorageTemps =
+                [
+                    new TempReading { Label = "NVMe 1", ValueC = Math.Round(39 + slowWave * 2, 0) }
+                ],
+                ExtraTemperatures =
+                [
+                    new TempReading { Label = "MOS", ValueC = Math.Round(45 + slowWave * 3, 0) }
+                ]
             },
             Fans =
             [
@@ -92,6 +100,8 @@ public sealed class SimulationHardwareService : IHardwareMonitorService
                     Index = 1,
                     IsAvailable = true,
                     IsControllable = true,
+                    HasRpmSensor = true,
+                    HasControlInterface = true,
                     Percent = Math.Round(fan1Pct, 0),
                     Rpm = Math.Round(fan1Pct * 32.0, 0)
                 },
@@ -104,6 +114,8 @@ public sealed class SimulationHardwareService : IHardwareMonitorService
                     Index = 2,
                     IsAvailable = true,
                     IsControllable = true,
+                    HasRpmSensor = true,
+                    HasControlInterface = true,
                     Percent = Math.Round(fan2Pct, 0),
                     Rpm = Math.Round(fan2Pct * 32.2, 0)
                 },
@@ -116,6 +128,8 @@ public sealed class SimulationHardwareService : IHardwareMonitorService
                     Index = 3,
                     IsAvailable = false,
                     IsControllable = false,
+                    HasRpmSensor = false,
+                    HasControlInterface = false,
                     Percent = null,
                     Rpm = null
                 },
@@ -128,6 +142,8 @@ public sealed class SimulationHardwareService : IHardwareMonitorService
                     Index = 1,
                     IsAvailable = true,
                     IsControllable = true,
+                    HasRpmSensor = true,
+                    HasControlInterface = true,
                     Percent = Math.Round(cpuFanPct, 0),
                     Rpm = Math.Round(cpuFanPct * 19.5, 0)
                 },
@@ -140,6 +156,8 @@ public sealed class SimulationHardwareService : IHardwareMonitorService
                     Index = 1,
                     IsAvailable = true,
                     IsControllable = true,
+                    HasRpmSensor = true,
+                    HasControlInterface = true,
                     Percent = Math.Round(sys1Pct, 0),
                     Rpm = Math.Round(sys1Pct * 17.5, 0)
                 },
@@ -152,8 +170,24 @@ public sealed class SimulationHardwareService : IHardwareMonitorService
                     Index = 2,
                     IsAvailable = true,
                     IsControllable = true,
+                    HasRpmSensor = true,
+                    HasControlInterface = true,
                     Percent = Math.Round(sys2Pct, 0),
                     Rpm = Math.Round(sys2Pct * 17.0, 0)
+                },
+                new FanChannelState
+                {
+                    Id = "sim-sys-3",
+                    Name = "Case Empty Header",
+                    ShortLabel = "SYS 3",
+                    Category = FanCategory.Case,
+                    Index = 3,
+                    IsAvailable = true,
+                    IsControllable = true,
+                    HasRpmSensor = true,
+                    HasControlInterface = true,
+                    Percent = 45,
+                    Rpm = 0
                 }
             ]
         };

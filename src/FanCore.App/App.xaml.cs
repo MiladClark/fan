@@ -9,18 +9,20 @@ namespace FanCore.App;
 public partial class App : Application
 {
     private Mutex? _singleInstanceMutex;
+    private bool _ownsMutex;
     private IHardwareMonitorService? _hardware;
     private MainViewModel? _viewModel;
     private TrayIconService? _trayIcon;
     private MainWindow? _mainWindow;
     private bool _isExiting;
+    private bool _cleanedUp;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _singleInstanceMutex = new Mutex(true, "Local\\FanCoreSingleInstance", out var createdNew);
-        if (!createdNew)
+        _singleInstanceMutex = new Mutex(true, "Local\\FanCoreSingleInstance", out _ownsMutex);
+        if (!_ownsMutex)
         {
             MessageBox.Show("FanCore is already running in the system tray.", "FanCore",
                 MessageBoxButton.OK, MessageBoxImage.Information);
@@ -29,9 +31,15 @@ public partial class App : Application
         }
 
         // Safety net: ALWAYS restore hardware AUTO control on unhandled crashes.
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => SafeRestoreHardware();
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex)
+                AppLogger.Error("Unhandled domain exception", ex);
+            SafeRestoreHardware();
+        };
         DispatcherUnhandledException += (_, args) =>
         {
+            AppLogger.Error("Unhandled dispatcher exception", args.Exception);
             SafeRestoreHardware();
             MessageBox.Show($"Unexpected error — fans restored to AUTO.\n\n{args.Exception.Message}",
                 "FanCore Safety", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -46,17 +54,33 @@ public partial class App : Application
         _trayIcon = new TrayIconService(
             showWindow: ShowMainWindow,
             selectProfile: slot => Dispatcher.Invoke(() => _viewModel?.LoadProfile(slot)),
+            applyPreset: preset => Dispatcher.Invoke(() => _viewModel?.ApplyGlobalPreset(preset)),
             restoreAuto: () => Dispatcher.Invoke(() => _viewModel?.RestoreAllAuto()),
             exitApp: () => Dispatcher.Invoke(ExitCompletely));
 
         _viewModel = new MainViewModel(
             _hardware,
             settingsStore,
-            onTrayUpdate: (gpuTemp, cpuTemp, alert) => _trayIcon?.UpdateTelemetry(gpuTemp, cpuTemp, alert));
+            onTrayUpdate: (gpuTemp, cpuTemp, alert) => _trayIcon?.UpdateTelemetry(gpuTemp, cpuTemp, alert),
+            onProfilesChanged: (profiles, activeSlot) => _trayIcon?.UpdateProfiles(profiles, activeSlot),
+            onLanguageChanged: isPersian => _trayIcon?.UpdateLanguage(isPersian));
+
+        _trayIcon.UpdateProfiles(_viewModel.ProfilesSnapshot, _viewModel.ActiveProfileSlot);
+        _trayIcon.UpdateLanguage(_viewModel.IsPersian);
 
         _mainWindow = new MainWindow(_viewModel, ShouldMinimizeToTray);
         MainWindow = _mainWindow;
-        _mainWindow.Show();
+
+        bool startMinimized = e.Args.Any(a => a.Equals(StartupManager.MinimizedArg, StringComparison.OrdinalIgnoreCase));
+        if (startMinimized && loadedSettings.StartMinimizedToTray)
+        {
+            _viewModel.SetUiVisible(false);
+            AppLogger.Info("Started minimized to system tray.");
+        }
+        else
+        {
+            _mainWindow.Show();
+        }
     }
 
     private bool ShouldMinimizeToTray() => !_isExiting && (_viewModel?.MinimizeToTrayOnClose ?? true);
@@ -68,16 +92,30 @@ public partial class App : Application
         if (_mainWindow.WindowState == WindowState.Minimized)
             _mainWindow.WindowState = WindowState.Normal;
         _mainWindow.Activate();
+        _viewModel?.SetUiVisible(true);
     }
 
     private void ExitCompletely()
     {
         _isExiting = true;
+        Cleanup();
+        Shutdown();
+    }
+
+    private void Cleanup()
+    {
+        if (_cleanedUp) return;
+        _cleanedUp = true;
+
         SafeRestoreHardware();
         _trayIcon?.Dispose();
         _viewModel?.Dispose();
+        if (_ownsMutex)
+        {
+            try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
+            _ownsMutex = false;
+        }
         _singleInstanceMutex?.Dispose();
-        Shutdown();
     }
 
     private void SafeRestoreHardware()
@@ -86,18 +124,15 @@ public partial class App : Application
         {
             _hardware?.RestoreAllToDefault();
         }
-        catch
+        catch (Exception ex)
         {
-            // Best-effort safety restore.
+            AppLogger.Warn($"SafeRestoreHardware failed: {ex.Message}");
         }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        SafeRestoreHardware();
-        _trayIcon?.Dispose();
-        _viewModel?.Dispose();
-        _singleInstanceMutex?.Dispose();
+        Cleanup();
         base.OnExit(e);
     }
 
@@ -112,6 +147,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            AppLogger.Error("Failed to initialize LibreHardwareService, falling back to simulation", ex);
             return new SimulationHardwareService($"DEMO FALLBACK — {ex.Message}");
         }
     }

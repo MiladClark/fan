@@ -100,8 +100,20 @@ public static class FanCurveEngine
     }
 
     public static List<CurvePoint> CreatePresetCurve(SmartPreset preset, FanCategory category)
+        => CreatePresetCurve(preset, category, TurboSpeedPercent, 25.0);
+
+    public static List<CurvePoint> CreatePresetCurve(
+        SmartPreset preset,
+        FanCategory category,
+        double turboCeilingPercent,
+        double minCpuSafePercent = 25.0)
     {
+        var turbo = Math.Round(Math.Clamp(turboCeilingPercent, 60.0, 100.0), 0);
+        var minCpu = Math.Round(Math.Clamp(minCpuSafePercent, 15.0, 60.0), 0);
         var isCpuLike = category is FanCategory.Cpu or FanCategory.Pump;
+
+        static double Scale(double ceiling, double ratio, double floor = 0.0)
+            => Math.Round(Math.Clamp(Math.Max(ceiling * ratio, floor), 0.0, ceiling), 0);
 
         return preset switch
         {
@@ -109,29 +121,87 @@ public static class FanCurveEngine
             [
                 new(30, 0),
                 new(48, 0),
-                new(52, 32),
-                new(68, 60),
-                new(80, 95)
+                new(52, Scale(turbo, 0.30, 24)),
+                new(66, Scale(turbo, 0.45, 34)),
+                new(78, Scale(turbo, 0.62, 48)),
+                new(85, 100)
             ],
             SmartPreset.ZeroRpm =>
             [
-                new(30, 28),
-                new(50, 35),
-                new(68, 55),
-                new(80, 80),
+                new(30, Scale(turbo, 0.28, minCpu)),
+                new(50, Scale(turbo, 0.35, minCpu)),
+                new(68, Scale(turbo, 0.52, minCpu)),
+                new(80, Scale(turbo, 0.65, minCpu)),
                 new(88, 100)
             ],
             SmartPreset.Silent => isCpuLike
-                ? [new(30, 25), new(50, 32), new(68, 52), new(80, 78), new(88, 100)]
-                : [new(30, 20), new(50, 28), new(68, 48), new(80, 75), new(88, 100)],
+                ? [
+                    new(30, Scale(turbo, 0.28, minCpu)),
+                    new(50, Scale(turbo, 0.37, minCpu)),
+                    new(68, Scale(turbo, 0.54, minCpu)),
+                    new(80, Scale(turbo, 0.68, minCpu)),
+                    new(88, 100)
+                ]
+                : [
+                    new(30, Scale(turbo, 0.22, 18)),
+                    new(50, Scale(turbo, 0.33, 25)),
+                    new(68, Scale(turbo, 0.48, 38)),
+                    new(78, Scale(turbo, 0.65, 50)),
+                    new(85, 100)
+                ],
             SmartPreset.Turbo => isCpuLike
-                ? [new(10, TurboSpeedPercent), new(75, TurboSpeedPercent), new(85, 100)]
-                : [new(10, TurboSpeedPercent), new(78, TurboSpeedPercent), new(85, 100)],
+                ? [new(10, turbo), new(78, turbo), new(85, 100)]
+                : [new(10, turbo), new(78, turbo), new(85, 100)],
             _ => isCpuLike
-                ? [new(30, 30), new(50, 42), new(68, 68), new(82, 100)]
-                : [new(30, 30), new(45, 42), new(65, 68), new(78, 100)]
+                ? [
+                    new(30, Scale(turbo, 0.35, minCpu)),
+                    new(50, Scale(turbo, 0.48, minCpu)),
+                    new(68, Scale(turbo, 0.67, minCpu)),
+                    new(80, Scale(turbo, 0.82, minCpu)),
+                    new(88, 100)
+                ]
+                : [
+                    new(30, Scale(turbo, 0.33, 25)),
+                    new(48, Scale(turbo, 0.46, 35)),
+                    new(65, Scale(turbo, 0.66, 48)),
+                    new(78, Scale(turbo, 0.82, 60)),
+                    new(85, 100)
+                ]
         };
     }
+
+    public static SmartPreset DetectMatchingPreset(
+        IReadOnlyList<CurvePoint>? points,
+        FanCategory category,
+        double turboCeilingPercent = TurboSpeedPercent,
+        double minCpuSafePercent = 25.0)
+    {
+        if (points is null || points.Count == 0)
+            return SmartPreset.Balanced;
+
+        var normalized = Normalize(points);
+        SmartPreset[] candidates = [SmartPreset.ZeroRpm, SmartPreset.Silent, SmartPreset.Balanced, SmartPreset.Turbo];
+        foreach (var preset in candidates)
+        {
+            var expected = CreatePresetCurve(preset, category, turboCeilingPercent, minCpuSafePercent);
+            if (expected.Count != normalized.Count)
+                continue;
+
+            bool match = true;
+            for (int i = 0; i < expected.Count; i++)
+            {
+                if (Math.Abs(expected[i].TempC - normalized[i].TempC) > 1.0 ||
+                    Math.Abs(expected[i].SpeedPercent - normalized[i].SpeedPercent) > 1.0)
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return preset;
+        }
+        return SmartPreset.Custom;
+    }
+
 
     /// <summary>
     /// Generates a smooth, safe 5-point curve from user-specified idle and target temperatures.

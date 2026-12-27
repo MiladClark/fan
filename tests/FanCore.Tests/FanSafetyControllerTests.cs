@@ -129,5 +129,67 @@ public sealed class FanSafetyControllerTests
 
         Assert.Equal(52, decision.EffectiveTempC);
         Assert.Equal(30, decision.TargetPercent);
+        Assert.Contains("MIN", decision.Reason);
+    }
+
+    [Fact]
+    public void NullPerFanHysteresis_InheritsGlobalSettings()
+    {
+        var controller = new FanSafetyController();
+        var settings = SettingsStore.CreateDefaultSettings();
+        settings.GlobalHysteresisC = 5.0;
+        settings.GlobalResponseSeconds = 0.2;
+
+        var fan = new FanChannelState { Id = "sys-1", Category = FanCategory.Case, IsAvailable = true, IsControllable = true };
+        var cfg = new FanChannelConfig
+        {
+            FanId = "sys-1",
+            Mode = FanControlMode.Curve,
+            SensorSource = SensorSource.Gpu,
+            HysteresisC = null,
+            ResponseSeconds = null,
+            CurvePoints = [new(30, 20), new(70, 100)]
+        };
+
+        var d1 = controller.Compute(fan, cfg, new HardwareSnapshot { Gpu = new GpuSnapshot { TemperatureC = 50 } }, settings, 1.0);
+        Assert.Equal(60, d1.TargetPercent);
+
+        // Drop of 3°C (< global hysteresis 5°C) must hold at 60%.
+        var d2 = controller.Compute(fan, cfg, new HardwareSnapshot { Gpu = new GpuSnapshot { TemperatureC = 47 } }, settings, 1.0);
+        Assert.Equal(60, d2.TargetPercent);
+    }
+
+    [Fact]
+    public void TurboPreset_JumpsImmediatelyTo90Percent_WithoutRampLag()
+    {
+        var controller = new FanSafetyController();
+        var settings = SettingsStore.CreateDefaultSettings();
+        settings.GlobalResponseSeconds = 8.0; // Very slow ramp
+
+        var fan = new FanChannelState { Id = "gpu-1", Category = FanCategory.Gpu, IsAvailable = true, IsControllable = true };
+        var snap = new HardwareSnapshot { Gpu = new GpuSnapshot { TemperatureC = 40 } };
+
+        // Prime _lastOutput at 30% using Balanced curve.
+        var balancedCfg = new FanChannelConfig
+        {
+            FanId = "gpu-1",
+            Mode = FanControlMode.Curve,
+            Preset = SmartPreset.Balanced,
+            CurvePoints = [new(30, 30), new(80, 75)]
+        };
+        var initial = controller.Compute(fan, balancedCfg, snap, settings, 0.5);
+        Assert.True(initial.TargetPercent < 50);
+
+        // Switching to Turbo must jump straight to 90% even with slow global ramp!
+        var turboCfg = new FanChannelConfig
+        {
+            FanId = "gpu-1",
+            Mode = FanControlMode.Curve,
+            Preset = SmartPreset.Turbo,
+            CurvePoints = FanCurveEngine.CreatePresetCurve(SmartPreset.Turbo, FanCategory.Gpu, 90.0)
+        };
+        var turboDecision = controller.Compute(fan, turboCfg, snap, settings, 0.2);
+        Assert.Equal(90, turboDecision.TargetPercent);
     }
 }
+

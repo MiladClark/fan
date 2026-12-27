@@ -41,3 +41,11 @@ public enum SmartPreset
     Turbo = 3,
     Custom = 4
 }
+
+public enum FanPresenceState
+{
+    Active = 0,
+    ZeroRpmIdle = 1,
+    Unavailable = 2
+}
+

@@ -7,9 +7,10 @@ namespace FanCore.App.Services;
 public sealed class LibreHardwareService : IHardwareMonitorService
 {
     private readonly Computer _computer;
-    private readonly Dictionary<string, IControl> _controls = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, IControl> _controls = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _sync = new();
     private DateTimeOffset _lastStorageUpdate = DateTimeOffset.MinValue;
+    private readonly List<TempReading> _cachedStorageTemps = new();
     private double? _cachedNvmeTempC;
     private bool _disposed;
 
@@ -31,15 +32,45 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         _computer.Open();
         UpdateHardware(_computer, includeStorage: true);
         _lastStorageUpdate = DateTimeOffset.Now;
+        RefreshStatusMessage();
+    }
 
+    private void RefreshStatusMessage()
+    {
         var anyCpuTemp = _computer.Hardware
             .Where(h => h.HardwareType == HardwareType.Cpu)
             .SelectMany(h => h.Sensors)
             .Any(s => s.SensorType == SensorType.Temperature && s.Value.HasValue);
 
+        StatusMessage = anyCpuTemp
+            ? "LIVE HARDWARE"
+            : "LIVE (CPU sensor needs Admin + PawnIO driver)";
+
         if (!anyCpuTemp)
+            AppLogger.Warn(StatusMessage);
+    }
+
+    public void Rescan()
+    {
+        lock (_sync)
         {
-            StatusMessage = "LIVE (CPU sensor needs Admin + PawnIO driver)";
+            if (_disposed) return;
+            try
+            {
+                _computer.Close();
+                _computer.Open();
+                _lastStorageUpdate = DateTimeOffset.MinValue;
+                _cachedStorageTemps.Clear();
+                _cachedNvmeTempC = null;
+                UpdateHardware(_computer, includeStorage: true);
+                _lastStorageUpdate = DateTimeOffset.Now;
+                RefreshStatusMessage();
+                AppLogger.Info("Hardware rescan completed.");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Hardware rescan failed", ex);
+            }
         }
     }
 
@@ -58,18 +89,29 @@ public sealed class LibreHardwareService : IHardwareMonitorService
             if (_disposed) return snap;
 
             bool pollStorage = (now - _lastStorageUpdate).TotalSeconds >= 30.0;
-            UpdateHardware(_computer, pollStorage);
+            try
+            {
+                UpdateHardware(_computer, pollStorage);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Hardware update error: {ex.Message}");
+            }
+
             if (pollStorage)
             {
                 _lastStorageUpdate = now;
+                _cachedStorageTemps.Clear();
                 _cachedNvmeTempC = null;
             }
 
-            _controls.Clear();
+            // Build into a new dictionary and swap atomically so transient errors never wipe _controls.
+            var nextControls = new Dictionary<string, IControl>(StringComparer.OrdinalIgnoreCase);
 
-            var gpuFans = new List<FanChannelState>(3);
+            var gpuFans = new List<FanChannelState>(6);
             var cpuFans = new List<FanChannelState>(2);
-            var caseFans = new List<FanChannelState>(6);
+            var caseFans = new List<FanChannelState>(8);
+            int gpuIndex = 0;
 
             foreach (var hw in _computer.Hardware)
             {
@@ -78,8 +120,11 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                     case HardwareType.GpuNvidia:
                     case HardwareType.GpuAmd:
                     case HardwareType.GpuIntel:
+                        gpuIndex++;
                         if (!snap.Gpu.IsAvailable)
-                            ReadGpu(hw, snap.Gpu, gpuFans);
+                            ReadGpu(hw, snap.Gpu, gpuFans, nextControls, gpuIndex);
+                        else
+                            ReadAdditionalGpuFans(hw, gpuFans, nextControls, gpuIndex);
                         break;
 
                     case HardwareType.Cpu:
@@ -94,25 +139,32 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                         break;
 
                     case HardwareType.Motherboard:
-                        ReadMotherboard(hw, snap.Motherboard, cpuFans, caseFans);
+                        ReadMotherboard(hw, snap.Motherboard, cpuFans, caseFans, nextControls);
                         break;
 
                     case HardwareType.Storage:
-                        if (pollStorage || !_cachedNvmeTempC.HasValue)
-                        {
-                            ReadStorageTemp(hw, snap.Motherboard);
-                            if (snap.Motherboard.NvmeTempC.HasValue)
-                                _cachedNvmeTempC = snap.Motherboard.NvmeTempC;
-                        }
-                        else
-                        {
-                            snap.Motherboard.NvmeTempC = _cachedNvmeTempC;
-                        }
+                        if (pollStorage || _cachedStorageTemps.Count == 0)
+                            ReadStorageTemp(hw, _cachedStorageTemps);
                         break;
                 }
             }
 
-            // Ensure consistent ordering: GPU 1/2/3, CPU, Case/Pump fans
+            if (_cachedStorageTemps.Count > 0)
+            {
+                snap.Motherboard.StorageTemps = _cachedStorageTemps
+                    .Select(t => new TempReading { Label = t.Label, ValueC = t.ValueC })
+                    .ToList();
+                _cachedNvmeTempC = _cachedStorageTemps
+                    .Where(t => t.ValueC.HasValue)
+                    .Select(t => t.ValueC)
+                    .Max();
+            }
+            snap.Motherboard.NvmeTempC = _cachedNvmeTempC;
+
+            if (nextControls.Count > 0 || _controls.Count == 0)
+                _controls = nextControls;
+
+            // Consistent ordering: GPU fans, CPU/Pump fans, Case fans
             snap.Fans.AddRange(gpuFans.OrderBy(f => f.Index));
             snap.Fans.AddRange(cpuFans.OrderBy(f => f.Index));
             snap.Fans.AddRange(caseFans.OrderBy(f => f.Index));
@@ -133,8 +185,9 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                 control.SetSoftware((float)Math.Clamp(percent, 0, 100));
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warn($"TrySetFanSpeed({fanId}, {percent:0}) failed: {ex.Message}");
                 return false;
             }
         }
@@ -152,8 +205,9 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                 control.SetDefault();
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warn($"TryRestoreFanDefault({fanId}) failed: {ex.Message}");
                 return false;
             }
         }
@@ -163,15 +217,15 @@ public sealed class LibreHardwareService : IHardwareMonitorService
     {
         lock (_sync)
         {
-            foreach (var control in _controls.Values)
+            foreach (var (id, control) in _controls)
             {
                 try
                 {
                     control.SetDefault();
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Best-effort safe hardware restore on shutdown.
+                    AppLogger.Warn($"RestoreAllToDefault({id}) failed: {ex.Message}");
                 }
             }
         }
@@ -188,14 +242,19 @@ public sealed class LibreHardwareService : IHardwareMonitorService
             {
                 _computer.Close();
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore close errors during teardown.
+                AppLogger.Warn($"Computer close failed: {ex.Message}");
             }
         }
     }
 
-    private void ReadGpu(IHardware hw, GpuSnapshot gpu, List<FanChannelState> gpuFans)
+    private static void ReadGpu(
+        IHardware hw,
+        GpuSnapshot gpu,
+        List<FanChannelState> gpuFans,
+        Dictionary<string, IControl> controls,
+        int gpuNumber)
     {
         gpu.Name = hw.Name;
         gpu.IsAvailable = true;
@@ -218,44 +277,60 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         gpu.VramUsedGb = vramUsedMb.HasValue ? Math.Round(vramUsedMb.Value / 1024.0, 2) : null;
         gpu.VramTotalGb = vramTotalMb.HasValue ? Math.Round(vramTotalMb.Value / 1024.0, 2) : null;
 
-        // Gather fan RPM sensors and control percentage sensors (match by Index first, then fallback by position)
+        ReadAdditionalGpuFans(hw, gpuFans, controls, gpuNumber);
+    }
+
+    private static void ReadAdditionalGpuFans(
+        IHardware hw,
+        List<FanChannelState> gpuFans,
+        Dictionary<string, IControl> controls,
+        int gpuNumber)
+    {
         var rpmSensors = hw.Sensors
             .Where(s => s.SensorType == SensorType.Fan)
             .OrderBy(s => s.Index)
             .ToList();
-        var ctrlByIndex = hw.Sensors
-            .Where(s => s.SensorType == SensorType.Control)
-            .GroupBy(s => s.Index)
-            .ToDictionary(g => g.Key, g => g.First());
         var ctrlSensors = hw.Sensors
             .Where(s => s.SensorType == SensorType.Control)
             .OrderBy(s => s.Index)
             .ToList();
+        var ctrlByIndex = ctrlSensors
+            .GroupBy(s => s.Index)
+            .ToDictionary(g => g.Key, g => g.First());
 
+        var usedControls = new HashSet<ISensor>();
         var count = Math.Max(rpmSensors.Count, ctrlSensors.Count);
+
         for (int i = 0; i < count; i++)
         {
             var rpm = i < rpmSensors.Count ? rpmSensors[i] : null;
             ISensor? ctrl = null;
-            if (rpm is not null)
-                ctrlByIndex.TryGetValue(rpm.Index, out ctrl);
-            if (ctrl is null && i < ctrlSensors.Count)
+            if (rpm is not null && ctrlByIndex.TryGetValue(rpm.Index, out var byIdx) && !usedControls.Contains(byIdx))
+                ctrl = byIdx;
+            if (ctrl is null && i < ctrlSensors.Count && !usedControls.Contains(ctrlSensors[i]))
                 ctrl = ctrlSensors[i];
+            if (ctrl is not null)
+                usedControls.Add(ctrl);
 
-            var fanId = $"gpu-fan-{i + 1}";
+            var fanId = gpuNumber == 1 ? $"gpu-fan-{i + 1}" : $"gpu{gpuNumber}-fan-{i + 1}";
+            var shortLabel = gpuNumber == 1 ? $"GPU {i + 1}" : $"G{gpuNumber} F{i + 1}";
+            var hasCtrl = ctrl?.Control is not null;
+            var hasRpm = rpm is not null;
 
-            if (ctrl?.Control is not null)
-                _controls[fanId] = ctrl.Control;
+            if (hasCtrl)
+                controls[fanId] = ctrl!.Control!;
 
             gpuFans.Add(new FanChannelState
             {
                 Id = fanId,
                 Name = rpm?.Name ?? ctrl?.Name ?? $"GPU Fan {i + 1}",
-                ShortLabel = $"GPU {i + 1}",
+                ShortLabel = shortLabel,
                 Category = FanCategory.Gpu,
-                Index = i + 1,
-                IsAvailable = (rpm?.Value.HasValue ?? false) || (ctrl?.Value.HasValue ?? false) || (ctrl?.Control is not null),
-                IsControllable = ctrl?.Control is not null,
+                Index = gpuFans.Count + 1,
+                IsAvailable = (rpm?.Value.HasValue ?? false) || (ctrl?.Value.HasValue ?? false) || hasCtrl,
+                IsControllable = hasCtrl,
+                HasRpmSensor = hasRpm,
+                HasControlInterface = hasCtrl,
                 Rpm = rpm?.Value,
                 Percent = ctrl?.Value
             });
@@ -310,45 +385,103 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         ram.SpeedMHz = speed.HasValue ? Math.Round(speed.Value, 0) : null;
     }
 
-    private void ReadMotherboard(
+    private static void ReadMotherboard(
         IHardware hw,
         MotherboardSnapshot mobo,
         List<FanChannelState> cpuFans,
-        List<FanChannelState> caseFans)
+        List<FanChannelState> caseFans,
+        Dictionary<string, IControl> controls)
     {
         mobo.Name = hw.Name;
         mobo.IsAvailable = true;
+
+        var usedExtraNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var sub in hw.SubHardware)
         {
             mobo.SystemTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "System")
                                  ?? PickSensor(sub.Sensors, SensorType.Temperature, "Temperature #1")
                                  ?? sub.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Value is > 0 and < 120)?.Value;
-            mobo.VrmTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "VRM");
-            mobo.ChipsetTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "Chipset");
+            mobo.VrmTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "VRM")
+                              ?? PickSensor(sub.Sensors, SensorType.Temperature, "MOS");
+            mobo.ChipsetTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "Chipset")
+                                  ?? PickSensor(sub.Sensors, SensorType.Temperature, "PCH");
+
+            // Populate extra valid temperatures (up to 4 extra) for visibility.
+            foreach (var tempSensor in sub.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value is > 5 and < 115))
+            {
+                if (mobo.ExtraTemperatures.Count >= 4) break;
+                var n = tempSensor.Name;
+                if (n.Contains("System", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("Temperature #1", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("VRM", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("MOS", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("Chipset", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("PCH", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (usedExtraNames.Add(n))
+                {
+                    mobo.ExtraTemperatures.Add(new TempReading
+                    {
+                        Label = n.Replace("Temperature", "TMP", StringComparison.OrdinalIgnoreCase).Trim(),
+                        ValueC = Math.Round(tempSensor.Value!.Value, 0)
+                    });
+                }
+            }
 
             var rpmSensors = sub.Sensors
                 .Where(s => s.SensorType == SensorType.Fan)
                 .OrderBy(s => s.Index)
                 .ToList();
-            var ctrlByIndex = sub.Sensors
+            var ctrlSensors = sub.Sensors
                 .Where(s => s.SensorType == SensorType.Control)
+                .OrderBy(s => s.Index)
+                .ToList();
+            var ctrlByIndex = ctrlSensors
                 .GroupBy(s => s.Index)
                 .ToDictionary(g => g.Key, g => g.First());
+            var matchedControls = new HashSet<ISensor>();
 
-            foreach (var rpm in rpmSensors)
+            for (int i = 0; i < rpmSensors.Count; i++)
             {
-                ctrlByIndex.TryGetValue(rpm.Index, out var ctrl);
+                var rpm = rpmSensors[i];
+                ISensor? ctrl = null;
 
-                // Ignore completely disconnected motherboard fan headers reporting 0 RPM and no control interface
-                var hasSignal = (rpm.Value is > 0) || (ctrl?.Control is not null);
-                if (!hasSignal && rpm.Value is null) continue;
+                // 1) Exact index match
+                if (ctrlByIndex.TryGetValue(rpm.Index, out var idxMatch) && !matchedControls.Contains(idxMatch))
+                {
+                    ctrl = idxMatch;
+                }
+                // 2) Name similarity match (e.g., "Fan #1" <-> "Fan Control #1")
+                if (ctrl is null)
+                {
+                    var normalizedRpm = rpm.Name.Replace(" ", "", StringComparison.OrdinalIgnoreCase);
+                    ctrl = ctrlSensors.FirstOrDefault(c =>
+                        !matchedControls.Contains(c) &&
+                        c.Name.Replace("Control", "", StringComparison.OrdinalIgnoreCase)
+                              .Replace(" ", "", StringComparison.OrdinalIgnoreCase)
+                              .Equals(normalizedRpm, StringComparison.OrdinalIgnoreCase));
+                }
+                // 3) Positional fallback when sensor counts match
+                if (ctrl is null && rpmSensors.Count == ctrlSensors.Count && i < ctrlSensors.Count && !matchedControls.Contains(ctrlSensors[i]))
+                {
+                    ctrl = ctrlSensors[i];
+                }
+
+                if (ctrl is not null)
+                    matchedControls.Add(ctrl);
+
+                var hasCtrl = ctrl?.Control is not null;
+                var hasRpmVal = rpm.Value.HasValue && rpm.Value.Value > 0;
+
+                // Skip completely dead headers with null RPM and no control interface.
+                if (!hasRpmVal && !hasCtrl && rpm.Value is null) continue;
 
                 var category = ClassifyFan(rpm.Name);
                 var safeId = $"mb-{sub.Identifier}-{rpm.Index}".Replace('/', '_');
 
-                if (ctrl?.Control is not null)
-                    _controls[safeId] = ctrl.Control;
+                if (hasCtrl)
+                    controls[safeId] = ctrl!.Control!;
 
                 var state = new FanChannelState
                 {
@@ -362,8 +495,10 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                     },
                     Category = category,
                     Index = rpm.Index,
-                    IsAvailable = (rpm.Value.HasValue && rpm.Value.Value > 0) || (ctrl?.Control is not null),
-                    IsControllable = ctrl?.Control is not null,
+                    IsAvailable = hasRpmVal || hasCtrl,
+                    IsControllable = hasCtrl,
+                    HasRpmSensor = true,
+                    HasControlInterface = hasCtrl,
                     Rpm = rpm.Value,
                     Percent = ctrl?.Value
                 };
@@ -376,13 +511,18 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         }
     }
 
-    private static void ReadStorageTemp(IHardware hw, MotherboardSnapshot mobo)
+    private static void ReadStorageTemp(IHardware hw, List<TempReading> storageTemps)
     {
-        if (mobo.NvmeTempC.HasValue) return;
         var temp = hw.Sensors
             .FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Value is > 0 and < 110)?.Value;
-        if (temp.HasValue)
-            mobo.NvmeTempC = Math.Round(temp.Value, 0);
+        if (!temp.HasValue) return;
+
+        var label = hw.Name.Length > 14 ? $"NVMe {storageTemps.Count + 1}" : hw.Name;
+        storageTemps.Add(new TempReading
+        {
+            Label = label,
+            ValueC = Math.Round(temp.Value, 0)
+        });
     }
 
     private static FanCategory ClassifyFan(string name)

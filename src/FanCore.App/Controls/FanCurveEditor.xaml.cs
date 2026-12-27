@@ -23,6 +23,8 @@ public partial class FanCurveEditor : UserControl
     private static readonly SolidColorBrush CurveFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x12, 0x18, 0x18, 0x1B)));
     private static readonly SolidColorBrush LiveDotBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)));
     private static readonly SolidColorBrush LiveHaloBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x24, 0x25, 0x63, 0xEB)));
+    private static readonly SolidColorBrush AlertStrokeBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26)));
+    private static readonly SolidColorBrush AlertFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x18, 0xDC, 0x26, 0x26)));
     private static readonly SolidColorBrush DisabledOverlayBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)));
     private static readonly DoubleCollection CrosshairDash = Freeze(new DoubleCollection { 2, 2 });
 
@@ -45,6 +47,10 @@ public partial class FanCurveEditor : UserControl
     public static readonly DependencyProperty IsAvailableProperty =
         DependencyProperty.Register(nameof(IsAvailable), typeof(bool), typeof(FanCurveEditor),
             new PropertyMetadata(true, OnStateChanged));
+
+    public static readonly DependencyProperty IsAlertProperty =
+        DependencyProperty.Register(nameof(IsAlert), typeof(bool), typeof(FanCurveEditor),
+            new PropertyMetadata(false, OnStateChanged));
 
     public event EventHandler? CurveChanged;
 
@@ -78,8 +84,14 @@ public partial class FanCurveEditor : UserControl
         set => SetValue(IsAvailableProperty, value);
     }
 
+    public bool IsAlert
+    {
+        get => (bool)GetValue(IsAlertProperty);
+        set => SetValue(IsAlertProperty, value);
+    }
+
     // Persistent reusable WPF visual elements (zero Children.Clear churn per tick!)
-    private readonly List<UIElement> _gridElements = new(36);
+    private readonly List<UIElement> _gridElements = new(44);
     private readonly Polygon _fillPolygon = new() { Fill = CurveFillBrush, IsHitTestVisible = false };
     private readonly Polyline _curveLine = new() { Stroke = CurveStrokeBrush, StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round, IsHitTestVisible = false };
     private readonly Line _liveCrosshair = new() { Stroke = LiveDotBrush, StrokeThickness = 0.8, StrokeDashArray = CrosshairDash, Opacity = 0.55, IsHitTestVisible = false };
@@ -89,6 +101,7 @@ public partial class FanCurveEditor : UserControl
     private readonly Border _naOverlay;
 
     private List<CurvePoint> _normalizedPoints = new();
+    private List<CurvePoint>? _dragBasePoints;
     private double _lastGridW = -1;
     private double _lastGridH = -1;
     private int _lastSpeedRounded = int.MinValue;
@@ -225,49 +238,54 @@ public partial class FanCurveEditor : UserControl
         _gridElements.Clear();
 
         int insertAt = 0;
-        for (int v = 10; v <= 100; v += 10)
+        // Horizontal speed % gridlines from 0% to 100% (fixes missing 0-10% Zero-RPM region)
+        for (int s = 0; s <= 100; s += 10)
         {
-            var py = ToCanvas(10, v).Y;
+            var py = ToCanvas(10, s).Y;
             var hLine = new Line
             {
                 X1 = PadLeft,
                 X2 = PadLeft + PlotWidth,
                 Y1 = py,
                 Y2 = py,
-                Stroke = v == 10 ? AxisBrush : GridLineBrush,
-                StrokeThickness = v == 10 ? 0.75 : 1,
+                Stroke = s == 0 ? AxisBrush : GridLineBrush,
+                StrokeThickness = s == 0 ? 0.9 : 1,
                 IsHitTestVisible = false
             };
             _gridElements.Add(hLine);
             ChartCanvas.Children.Insert(insertAt++, hLine);
 
-            if (v % 20 == 0 || v == 10 || v == 100)
+            if (s % 20 == 0)
             {
-                var yLabel = new TextBlock { Text = v.ToString(), FontSize = 8, Foreground = LabelBrush, IsHitTestVisible = false };
-                Canvas.SetLeft(yLabel, 2);
-                Canvas.SetTop(yLabel, py - 5);
+                var yLabel = new TextBlock { Text = s.ToString(), FontSize = 8.5, Foreground = LabelBrush, IsHitTestVisible = false };
+                Canvas.SetLeft(yLabel, s == 100 ? 0 : 4);
+                Canvas.SetTop(yLabel, py - 5.5);
                 _gridElements.Add(yLabel);
                 ChartCanvas.Children.Insert(insertAt++, yLabel);
             }
+        }
 
-            var px = ToCanvas(v, 0).X;
+        // Vertical temperature °C gridlines from 10°C to 100°C
+        for (int t = 10; t <= 100; t += 10)
+        {
+            var px = ToCanvas(t, 0).X;
             var vLine = new Line
             {
                 X1 = px,
                 X2 = px,
                 Y1 = PadTop,
                 Y2 = PadTop + PlotHeight,
-                Stroke = v == 10 ? AxisBrush : GridLineBrush,
-                StrokeThickness = v == 10 ? 0.75 : 1,
+                Stroke = t == 10 ? AxisBrush : GridLineBrush,
+                StrokeThickness = t == 10 ? 0.9 : 1,
                 IsHitTestVisible = false
             };
             _gridElements.Add(vLine);
             ChartCanvas.Children.Insert(insertAt++, vLine);
 
-            if (v % 20 == 0 || v == 10 || v == 100)
+            if (t % 20 == 0 || t == 10 || t == 100)
             {
-                var xLabel = new TextBlock { Text = v.ToString(), FontSize = 8, Foreground = LabelBrush, IsHitTestVisible = false };
-                Canvas.SetLeft(xLabel, px - (v == 100 ? 9 : 6));
+                var xLabel = new TextBlock { Text = t.ToString(), FontSize = 8.5, Foreground = LabelBrush, IsHitTestVisible = false };
+                Canvas.SetLeft(xLabel, px - (t == 100 ? 10 : 6));
                 Canvas.SetTop(xLabel, PadTop + PlotHeight + 3);
                 _gridElements.Add(xLabel);
                 ChartCanvas.Children.Insert(insertAt++, xLabel);
@@ -305,6 +323,11 @@ public partial class FanCurveEditor : UserControl
             _normalizedPoints = pts;
         }
         if (pts.Count == 0) return;
+
+        _curveLine.Stroke = IsAlert ? AlertStrokeBrush : CurveStrokeBrush;
+        _fillPolygon.Fill = IsAlert ? AlertFillBrush : CurveFillBrush;
+        HintReadout.Text = IsAlert ? "FAIL-SAFE 100%" : (pts.Count >= MaxPoints ? $"MAX {MaxPoints} PTS · RMB -" : "LMB + / RMB -");
+        HintReadout.Foreground = IsAlert ? AlertStrokeBrush : LabelBrush;
 
         _fillPolygon.Visibility = Visibility.Visible;
         _curveLine.Visibility = Visibility.Visible;
@@ -402,6 +425,7 @@ public partial class FanCurveEditor : UserControl
             return;
 
         _dragIndex = idx;
+        _dragBasePoints = _normalizedPoints.Select(p => p.Clone()).ToList();
         ChartCanvas.CaptureMouse();
         e.Handled = true;
     }
@@ -443,33 +467,28 @@ public partial class FanCurveEditor : UserControl
 
     private void OnCanvasMouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragIndex < 0 || !IsEditable || e.LeftButton != MouseButtonState.Pressed)
+        if (_dragIndex < 0 || !IsEditable || e.LeftButton != MouseButtonState.Pressed || _dragBasePoints is null)
             return;
 
-        var list = _normalizedPoints.Select(p => p.Clone()).ToList();
+        var list = _dragBasePoints.Select(p => p.Clone()).ToList();
         if (_dragIndex >= list.Count)
         {
             _dragIndex = -1;
+            _dragBasePoints = null;
             return;
         }
 
         var (temp, speed) = FromCanvas(e.GetPosition(ChartCanvas));
-        list[_dragIndex] = new CurvePoint(temp, speed);
 
-        for (int i = _dragIndex + 1; i < list.Count; i++)
-        {
-            if (list[i].TempC < list[_dragIndex].TempC + 1)
-                list[i].TempC = Math.Min(100, list[_dragIndex].TempC + 1);
-            if (list[i].SpeedPercent < list[_dragIndex].SpeedPercent)
-                list[i].SpeedPercent = list[_dragIndex].SpeedPercent;
-        }
-        for (int i = _dragIndex - 1; i >= 0; i--)
-        {
-            if (list[i].TempC > list[_dragIndex].TempC - 1)
-                list[i].TempC = Math.Max(10, list[_dragIndex].TempC - 1);
-            if (list[i].SpeedPercent > list[_dragIndex].SpeedPercent)
-                list[i].SpeedPercent = list[_dragIndex].SpeedPercent;
-        }
+        // Clamp non-destructively inside neighboring points so releasing/re-dragging never wrecks other nodes.
+        double minT = _dragIndex > 0 ? Math.Min(FanCurveEngine.MaxTempC, list[_dragIndex - 1].TempC + 1) : FanCurveEngine.MinTempC;
+        double maxT = _dragIndex < list.Count - 1 ? Math.Max(FanCurveEngine.MinTempC, list[_dragIndex + 1].TempC - 1) : FanCurveEngine.MaxTempC;
+        double minS = _dragIndex > 0 ? list[_dragIndex - 1].SpeedPercent : 0;
+        double maxS = _dragIndex < list.Count - 1 ? list[_dragIndex + 1].SpeedPercent : 100;
+
+        list[_dragIndex] = new CurvePoint(
+            Math.Clamp(temp, Math.Min(minT, maxT), Math.Max(minT, maxT)),
+            Math.Clamp(speed, Math.Min(minS, maxS), Math.Max(minS, maxS)));
 
         _normalizedPoints = list;
         UpdateCurveVisual();
@@ -481,9 +500,11 @@ public partial class FanCurveEditor : UserControl
         if (_dragIndex >= 0)
         {
             _dragIndex = -1;
+            _dragBasePoints = null;
             ChartCanvas.ReleaseMouseCapture();
             Points = FanCurveEngine.Normalize(_normalizedPoints);
             CurveChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 }
+

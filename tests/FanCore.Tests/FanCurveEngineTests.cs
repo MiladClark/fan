@@ -92,4 +92,52 @@ public sealed class FanCurveEngineTests
         Assert.True(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Case, FanRole.Auto, includeCaseFans: true));
         Assert.False(FanCurveEngine.ShouldApplyGlobalPreset(FanCategory.Case, FanRole.Fixed, includeCaseFans: true));
     }
+
+    [Theory]
+    [InlineData(FanCategory.Gpu)]
+    [InlineData(FanCategory.Case)]
+    [InlineData(FanCategory.Cpu)]
+    public void StandardizedPresets_NeverExceedTurboBelowCriticalTemp(FanCategory category)
+    {
+        var turbo = FanCurveEngine.CreatePresetCurve(SmartPreset.Turbo, category, 90.0);
+        var balanced = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, category, 90.0);
+        var silent = FanCurveEngine.CreatePresetCurve(SmartPreset.Silent, category, 90.0);
+        var zero = FanCurveEngine.CreatePresetCurve(SmartPreset.ZeroRpm, category, 90.0);
+
+        foreach (var temp in new[] { 30.0, 45.0, 55.0, 65.0, 75.0, 78.0 })
+        {
+            var t = FanCurveEngine.Evaluate(turbo, temp);
+            var b = FanCurveEngine.Evaluate(balanced, temp);
+            var s = FanCurveEngine.Evaluate(silent, temp);
+            var z = FanCurveEngine.Evaluate(zero, temp);
+
+            Assert.Equal(90.0, t, 1);
+            Assert.True(b < t, $"{category}@{temp}°C: balanced ({b}) must be < turbo ({t})");
+            Assert.True(s <= b, $"{category}@{temp}°C: silent ({s}) must be <= balanced ({b})");
+            Assert.True(z <= s + 0.5, $"{category}@{temp}°C: zero ({z}) must be <= silent ({s})");
+        }
+    }
+
+    [Fact]
+    public void Presets_ScaleRelativeToCustomTurboCeiling()
+    {
+        var turbo80 = FanCurveEngine.CreatePresetCurve(SmartPreset.Turbo, FanCategory.Gpu, 80.0);
+        var balanced80 = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, FanCategory.Gpu, 80.0);
+        var balanced95 = FanCurveEngine.CreatePresetCurve(SmartPreset.Balanced, FanCategory.Gpu, 95.0);
+
+        Assert.Equal(80.0, FanCurveEngine.Evaluate(turbo80, 50.0), 1);
+        Assert.True(FanCurveEngine.Evaluate(balanced80, 78.0) < FanCurveEngine.Evaluate(balanced95, 78.0));
+        Assert.True(FanCurveEngine.Evaluate(balanced80, 78.0) < 80.0);
+    }
+
+    [Fact]
+    public void DetectMatchingPreset_IdentifiesStandardAndCustomCurves()
+    {
+        var silent = FanCurveEngine.CreatePresetCurve(SmartPreset.Silent, FanCategory.Gpu, 90.0);
+        Assert.Equal(SmartPreset.Silent, FanCurveEngine.DetectMatchingPreset(silent, FanCategory.Gpu, 90.0));
+
+        var custom = new List<CurvePoint> { new(25, 33), new(70, 77), new(90, 100) };
+        Assert.Equal(SmartPreset.Custom, FanCurveEngine.DetectMatchingPreset(custom, FanCategory.Gpu, 90.0));
+    }
 }
+

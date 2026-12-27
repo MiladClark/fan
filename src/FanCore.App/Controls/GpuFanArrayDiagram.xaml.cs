@@ -23,6 +23,8 @@ public partial class GpuFanArrayDiagram : UserControl
         DependencyProperty.Register(nameof(Fan2Rpm), typeof(double), typeof(GpuFanArrayDiagram), new PropertyMetadata(0.0, OnChanged));
     public static readonly DependencyProperty Fan3RpmProperty =
         DependencyProperty.Register(nameof(Fan3Rpm), typeof(double), typeof(GpuFanArrayDiagram), new PropertyMetadata(0.0, OnChanged));
+    public static readonly DependencyProperty HideUnavailableProperty =
+        DependencyProperty.Register(nameof(HideUnavailable), typeof(bool), typeof(GpuFanArrayDiagram), new PropertyMetadata(true, OnChanged));
 
     public bool Fan1Active { get => (bool)GetValue(Fan1ActiveProperty); set => SetValue(Fan1ActiveProperty, value); }
     public bool Fan2Active { get => (bool)GetValue(Fan2ActiveProperty); set => SetValue(Fan2ActiveProperty, value); }
@@ -30,6 +32,7 @@ public partial class GpuFanArrayDiagram : UserControl
     public double Fan1Rpm { get => (double)GetValue(Fan1RpmProperty); set => SetValue(Fan1RpmProperty, value); }
     public double Fan2Rpm { get => (double)GetValue(Fan2RpmProperty); set => SetValue(Fan2RpmProperty, value); }
     public double Fan3Rpm { get => (double)GetValue(Fan3RpmProperty); set => SetValue(Fan3RpmProperty, value); }
+    public bool HideUnavailable { get => (bool)GetValue(HideUnavailableProperty); set => SetValue(HideUnavailableProperty, value); }
 
     public GpuFanArrayDiagram()
     {
@@ -51,15 +54,46 @@ public partial class GpuFanArrayDiagram : UserControl
 
     private void Refresh()
     {
-        ApplySlot(Slot1Ring, Slot1Icon, null, Fan1Rotate, Fan1Active, Fan1Rpm);
-        ApplySlot(Slot2Ring, Slot2Icon, null, Fan2Rotate, Fan2Active, Fan2Rpm);
+        var activeCount = (Fan1Active ? 1 : 0) + (Fan2Active ? 1 : 0) + (Fan3Active ? 1 : 0);
+
+        if (HideUnavailable)
+        {
+            Slot1Container.Visibility = Fan1Active ? Visibility.Visible : Visibility.Collapsed;
+            Slot2Container.Visibility = Fan2Active ? Visibility.Visible : Visibility.Collapsed;
+            Slot3Container.Visibility = Fan3Active ? Visibility.Visible : Visibility.Collapsed;
+
+            // Center active slots cleanly inside the GPU shroud (14..172)
+            double[] slotsX = activeCount switch
+            {
+                1 => [79],
+                2 => [48, 110],
+                _ => [24, 79, 134]
+            };
+
+            int pos = 0;
+            if (Fan1Active) Canvas.SetLeft(Slot1Container, slotsX[pos++]);
+            if (Fan2Active) Canvas.SetLeft(Slot2Container, slotsX[pos++]);
+            if (Fan3Active) Canvas.SetLeft(Slot3Container, slotsX[pos]);
+        }
+        else
+        {
+            Slot1Container.Visibility = Visibility.Visible;
+            Slot2Container.Visibility = Visibility.Visible;
+            Slot3Container.Visibility = Visibility.Visible;
+            Canvas.SetLeft(Slot1Container, 24);
+            Canvas.SetLeft(Slot2Container, 79);
+            Canvas.SetLeft(Slot3Container, 134);
+        }
+
+        ApplySlot(Slot1Ring, Slot1Icon, Slot1Na, Fan1Rotate, Fan1Active, Fan1Rpm);
+        ApplySlot(Slot2Ring, Slot2Icon, Slot2Na, Fan2Rotate, Fan2Active, Fan2Rpm);
         ApplySlot(Slot3Ring, Slot3Icon, Slot3Na, Fan3Rotate, Fan3Active, Fan3Rpm);
     }
 
     private static void ApplySlot(
         System.Windows.Shapes.Ellipse ring,
         System.Windows.Shapes.Path icon,
-        TextBlock? naText,
+        TextBlock naText,
         RotateTransform rotate,
         bool active,
         double rpm)
@@ -69,7 +103,7 @@ public partial class GpuFanArrayDiagram : UserControl
             ring.Stroke = MutedBrush;
             ring.StrokeDashArray = DashedStroke;
             icon.Stroke = MutedBrush;
-            if (naText is not null) naText.Visibility = Visibility.Visible;
+            naText.Visibility = Visibility.Visible;
             return;
         }
 
@@ -77,7 +111,7 @@ public partial class GpuFanArrayDiagram : UserControl
         var brush = rpm > 50 ? AccentBrush : ActiveBrush;
         ring.Stroke = brush;
         icon.Stroke = brush;
-        if (naText is not null) naText.Visibility = Visibility.Collapsed;
+        naText.Visibility = Visibility.Collapsed;
 
         if (rpm > 50)
             rotate.Angle = (rotate.Angle + Math.Clamp(rpm / 65.0, 8, 42)) % 360.0;

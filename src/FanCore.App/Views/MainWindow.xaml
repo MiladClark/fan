@@ -3,15 +3,16 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:FanCore.App.Controls"
         Title="FanCore"
-        Width="1280"
-        Height="760"
+        Width="1320"
+        Height="780"
         MinWidth="960"
         MinHeight="620"
         Background="#FFFFFF"
         WindowStartupLocation="CenterScreen"
-        Closing="OnWindowClosing">
+        Closing="OnWindowClosing"
+        PreviewKeyDown="OnWindowPreviewKeyDown">
 
-    <Grid Background="#FFFFFF">
+    <Grid Background="#FFFFFF" FlowDirection="{Binding UiFlowDirection}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -34,7 +35,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Logo -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" FlowDirection="LeftToRight">
                     <Path Data="{StaticResource IconFan}" Width="18" Height="18"
                           Stroke="{StaticResource InkBrush}" StrokeThickness="1.7" Stretch="Uniform" />
                     <TextBlock Text="FANCORE" FontSize="13" FontWeight="Bold" Foreground="{StaticResource InkBrush}"
@@ -42,8 +43,8 @@
                 </StackPanel>
 
                 <!-- Status / Safety Shield Badge -->
-                <Border Grid.Column="1" Margin="16,0,0,0" Padding="8,3"
-                        CornerRadius="3" BorderThickness="1" VerticalAlignment="Center">
+                <Border Grid.Column="1" Margin="14,0,0,0" Padding="8,3"
+                        CornerRadius="3" BorderThickness="1" VerticalAlignment="Center" FlowDirection="LeftToRight">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
@@ -75,43 +76,65 @@
                         <TextBlock Text="{Binding StatusMessage}"
                                    FontSize="9.5" FontWeight="SemiBold"
                                    Foreground="{StaticResource InkSecondaryBrush}"
-                                   Margin="6,0,0,0" MaxWidth="270" TextTrimming="CharacterEllipsis" />
+                                   Margin="6,0,0,0" MaxWidth="250" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Border>
 
-                <!-- Global Smart Presets -->
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                    <Button Style="{StaticResource FlatButton}" Content="ZERO" Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="ZeroRpm" Margin="0,0,4,0" ToolTip="Zero-RPM on GPU (safe curve on CPU/PUMP)" />
-                    <Button Style="{StaticResource FlatButton}" Content="SILENT" Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="Silent" Margin="0,0,4,0" ToolTip="Silent curve (GPU &amp; CPU/PUMP)" />
-                    <Button Style="{StaticResource FlatButton}" Content="BALANCED" Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="Balanced" Margin="0,0,4,0" ToolTip="Balanced curve (GPU &amp; CPU/PUMP)" />
-                    <Button Style="{StaticResource FlatButton}" Content="TURBO" Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="Turbo" Margin="0,0,6,0" ToolTip="Immediate 90% cooling (GPU &amp; CPU/PUMP; 100% at critical temp)" />
+                <!-- Global Smart Presets with active highlight -->
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" FlowDirection="LeftToRight">
+                    <Button Style="{StaticResource FlatSelectableButton}" Content="ZERO"
+                            Tag="{Binding IsPresetZero}"
+                            Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="ZeroRpm"
+                            Margin="0,0,4,0" ToolTip="{Binding LblZeroTooltip}" />
+                    <Button Style="{StaticResource FlatSelectableButton}" Content="SILENT"
+                            Tag="{Binding IsPresetSilent}"
+                            Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="Silent"
+                            Margin="0,0,4,0" ToolTip="Quiet curve scaled relative to Turbo ceiling" />
+                    <Button Style="{StaticResource FlatSelectableButton}" Content="BALANCED"
+                            Tag="{Binding IsPresetBalanced}"
+                            Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="Balanced"
+                            Margin="0,0,4,0" ToolTip="Balanced curve scaled relative to Turbo ceiling" />
+                    <Button Style="{StaticResource FlatSelectableButton}" Content="{Binding TurboButtonLabel}"
+                            Tag="{Binding IsPresetTurbo}"
+                            Command="{Binding ApplyGlobalPresetCommand}" CommandParameter="Turbo"
+                            Margin="0,0,6,0" ToolTip="{Binding LblTurboTooltip}" />
                     <Button Style="{StaticResource FlatButton}" Command="{Binding ToggleAutoTuneCommand}" Margin="0,0,6,0" ToolTip="Smart Auto-Curve Generator">
                         <StackPanel Orientation="Horizontal">
                             <Path Data="{StaticResource IconAuto}" Width="11" Height="11" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" Margin="0,0,4,0" />
-                            <TextBlock Text="AUTO-CURVE" />
+                            <TextBlock Text="{Binding LblAutoCurve}" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource FlatButton}" Content="ALL AUTO" Command="{Binding RestoreAllAutoCommand}" ToolTip="Restore hardware firmware default control" />
+                    <Button Style="{StaticResource FlatSelectableButton}" Content="{Binding LblAllAuto}"
+                            Tag="{Binding IsPresetAllAuto}"
+                            Command="{Binding RestoreAllAutoCommand}"
+                            ToolTip="Restore hardware firmware default control" />
                 </StackPanel>
 
-                <!-- Profiles 1 | 2 | 3 + Save / Load -->
-                <Border Grid.Column="4" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="3" Padding="4,2" Margin="0,0,10,0">
+                <!-- Profiles (Renameable!) + Save / Load -->
+                <Border Grid.Column="4" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="3" Padding="4,2" Margin="0,0,8,0" FlowDirection="LeftToRight">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="P" FontSize="9" FontWeight="Bold" Foreground="{StaticResource InkMutedBrush}" VerticalAlignment="Center" Margin="3,0,5,0" />
-                        <RadioButton Style="{StaticResource FlatRadioTab}" Content="1" GroupName="Profiles" IsChecked="{Binding IsProfile1}" Padding="8,2" Margin="0,0,2,0" />
-                        <RadioButton Style="{StaticResource FlatRadioTab}" Content="2" GroupName="Profiles" IsChecked="{Binding IsProfile2}" Padding="8,2" Margin="0,0,2,0" />
-                        <RadioButton Style="{StaticResource FlatRadioTab}" Content="3" GroupName="Profiles" IsChecked="{Binding IsProfile3}" Padding="8,2" Margin="0,0,6,0" />
-                        <Button Style="{StaticResource FlatButton}" Command="{Binding SaveProfileCommand}" Padding="6,3" Margin="0,0,2,0" ToolTip="Save Profile">
-                            <Path Data="{StaticResource IconSave}" Width="12" Height="12" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                        <TextBlock Text="P" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource InkMutedBrush}" VerticalAlignment="Center" Margin="3,0,4,0" />
+                        <RadioButton Style="{StaticResource FlatRadioTab}" Content="{Binding Profile1Name}" GroupName="Profiles" IsChecked="{Binding IsProfile1}" Padding="8,2" Margin="0,0,2,0" MaxWidth="90" />
+                        <RadioButton Style="{StaticResource FlatRadioTab}" Content="{Binding Profile2Name}" GroupName="Profiles" IsChecked="{Binding IsProfile2}" Padding="8,2" Margin="0,0,2,0" MaxWidth="90" />
+                        <RadioButton Style="{StaticResource FlatRadioTab}" Content="{Binding Profile3Name}" GroupName="Profiles" IsChecked="{Binding IsProfile3}" Padding="8,2" Margin="0,0,4,0" MaxWidth="90" />
+                        <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding BeginProfileRenameCommand}" Margin="0,0,3,0" ToolTip="Rename active profile">
+                            <Path Data="{StaticResource IconEdit}" Width="11" Height="11" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
                         </Button>
-                        <Button Style="{StaticResource FlatButton}" Command="{Binding LoadProfileCommand}" Padding="6,3" ToolTip="Load Profile">
+                        <Button Style="{StaticResource FlatButton}" Command="{Binding SaveProfileCommand}" Padding="6,3" Margin="0,0,2,0" ToolTip="{Binding LblSaveTooltip}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource IconSave}" Width="12" Height="12" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                                <Ellipse Width="5" Height="5" Fill="{StaticResource WarnBrush}" Margin="3,0,0,0"
+                                         Visibility="{Binding HasUnsavedChanges, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource FlatButton}" Command="{Binding LoadProfileCommand}" Padding="6,3" ToolTip="{Binding LblLoadTooltip}">
                             <Path Data="{StaticResource IconLoad}" Width="12" Height="12" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
                         </Button>
                     </StackPanel>
                 </Border>
 
                 <!-- Settings Gear -->
-                <Button Grid.Column="5" Style="{StaticResource FlatButton}" Command="{Binding ToggleSettingsCommand}" Padding="7,5" ToolTip="Settings &amp; Safety">
+                <Button Grid.Column="5" Style="{StaticResource FlatButton}" Command="{Binding ToggleSettingsCommand}" Padding="7,5" ToolTip="{Binding LblSettingsTitle}">
                     <Path Data="{StaticResource IconGear}" Width="14" Height="14" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
                 </Button>
             </Grid>
@@ -126,8 +149,8 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- ROW 1: SIDE-BY-SIDE HARDWARE TELEMETRY (GPU | CPU | RAM | MOTHERBOARD) -->
-                <Grid Grid.Row="0" Margin="0,0,0,12">
+                <!-- ROW 1: SIDE-BY-SIDE HARDWARE TELEMETRY (GPU | CPU | RAM | BOARD) -->
+                <Grid Grid.Row="0" Margin="0,0,0,12" FlowDirection="LeftToRight">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.45*" />
                         <ColumnDefinition Width="10" />
@@ -139,45 +162,59 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- GPU CARD -->
-                    <Border Grid.Column="0" Style="{StaticResource FlatCard}">
+                    <Border Grid.Column="0" Style="{StaticResource FlatCard}"
+                            Visibility="{Binding GpuAvailable, Converter={StaticResource BoolToVis}}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid Grid.Row="0" Margin="0,0,0,6">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Path Data="{StaticResource IconGpu}" Width="15" Height="15" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" Stretch="Uniform" Margin="0,0,6,0" />
-                                    <TextBlock Text="GPU" Style="{StaticResource SectionLabel}" />
-                                    <TextBlock Text="{Binding GpuName}" FontSize="10" Foreground="{StaticResource InkMutedBrush}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180" />
+                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingGpuTitle, Converter={StaticResource InvBoolToVis}}">
+                                        <TextBlock Text="{Binding GpuSectionTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                                        <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding BeginSectionRenameCommand}" CommandParameter="gpu" Margin="3,0,0,0" ToolTip="Rename section">
+                                            <Path Data="{StaticResource IconEdit}" Width="9.5" Height="9.5" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                                        </Button>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingGpuTitle, Converter={StaticResource BoolToVis}}">
+                                        <TextBox Text="{Binding SectionRenameDraft, UpdateSourceTrigger=PropertyChanged}" Width="88" FontSize="11" Padding="3,1" KeyDown="OnSectionRenameKeyDown" />
+                                        <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding CommitSectionRenameCommand}" Margin="2,0,0,0">
+                                            <Path Data="{StaticResource IconCheck}" Width="10" Height="10" Stroke="{StaticResource OkBrush}" StrokeThickness="1.8" Stretch="Uniform" />
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding GpuName}" FontSize="10" Foreground="{StaticResource InkMutedBrush}" Margin="6,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="160" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding GpuTempC, StringFormat={}{0:0}°C, TargetNullValue=--°C}"
                                                Style="{StaticResource HeroNumber}" FontSize="26" />
                                     <TextBlock Text="{Binding GpuHotSpotC, StringFormat=HS {0:0}°, TargetNullValue=''}"
                                                FontSize="9.5" Foreground="{StaticResource InkMutedBrush}"
-                                               VerticalAlignment="Bottom" Margin="6,0,0,5" />
+                                               VerticalAlignment="Bottom" Margin="6,0,0,5"
+                                               Visibility="{Binding GpuHotSpotC, Converter={StaticResource NullToVis}}" />
                                 </StackPanel>
                             </Grid>
 
-                            <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,8">
+                            <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,6">
                                 <StackPanel>
                                     <TextBlock Text="CORE CLK" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding GpuCoreClockMHz, StringFormat={}{0:0} MHz, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13" />
+                                    <TextBlock Text="{Binding GpuCoreClockMHz, StringFormat={}{0:0} MHz, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="12.5" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="VRAM CLK" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding GpuMemoryClockMHz, StringFormat={}{0:0} MHz, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13" />
+                                    <TextBlock Text="{Binding GpuMemoryClockMHz, StringFormat={}{0:0} MHz, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="12.5" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="VOLTAGE" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding GpuVoltageMv, StringFormat={}{0:0} mV, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13" />
+                                    <TextBlock Text="{Binding GpuVoltageMv, StringFormat={}{0:0} mV, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="12.5" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="POWER / LOAD" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock FontSize="13" Style="{StaticResource MetricValue}">
+                                    <TextBlock FontSize="12.5" Style="{StaticResource MetricValue}">
                                         <Run Text="{Binding GpuPowerWatts, StringFormat={}{0:0}W, TargetNullValue=--}" />
                                         <Run Text=" · " Foreground="{StaticResource InkMutedBrush}" />
                                         <Run Text="{Binding GpuLoadPercent, StringFormat={}{0:0}%, TargetNullValue=--}" />
@@ -185,8 +222,8 @@
                                 </StackPanel>
                             </UniformGrid>
 
-                            <!-- VRAM bar + linear GPU fan diagram -->
-                            <Grid Grid.Row="2">
+                            <!-- VRAM bar + dynamic linear GPU fan diagram -->
+                            <Grid Grid.Row="2" Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -214,55 +251,76 @@
                                                              Fan3Active="{Binding GpuFan3Active}"
                                                              Fan1Rpm="{Binding GpuFan1Rpm}"
                                                              Fan2Rpm="{Binding GpuFan2Rpm}"
-                                                             Fan3Rpm="{Binding GpuFan3Rpm}" />
+                                                             Fan3Rpm="{Binding GpuFan3Rpm}"
+                                                             HideUnavailable="{Binding HideUnavailableFans}" />
                             </Grid>
+
+                            <!-- GPU Temp Sparkline -->
+                            <controls:RamSparkline Grid.Row="3" Values="{Binding GpuTempHistory}" StrokeBrush="{StaticResource AccentBlueBrush}" Height="28" />
                         </Grid>
                     </Border>
 
                     <!-- CPU CARD -->
-                    <Border Grid.Column="2" Style="{StaticResource FlatCard}">
+                    <Border Grid.Column="2" Style="{StaticResource FlatCard}"
+                            Visibility="{Binding CpuAvailable, Converter={StaticResource BoolToVis}}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid Grid.Row="0" Margin="0,0,0,6">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Path Data="{StaticResource IconCpu}" Width="14" Height="14" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" Stretch="Uniform" Margin="0,0,6,0" />
-                                    <TextBlock Text="CPU" Style="{StaticResource SectionLabel}" />
+                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingCpuTitle, Converter={StaticResource InvBoolToVis}}">
+                                        <TextBlock Text="{Binding CpuSectionTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                                        <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding BeginSectionRenameCommand}" CommandParameter="cpu" Margin="3,0,0,0" ToolTip="Rename section">
+                                            <Path Data="{StaticResource IconEdit}" Width="9.5" Height="9.5" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                                        </Button>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingCpuTitle, Converter={StaticResource BoolToVis}}">
+                                        <TextBox Text="{Binding SectionRenameDraft, UpdateSourceTrigger=PropertyChanged}" Width="80" FontSize="11" Padding="3,1" KeyDown="OnSectionRenameKeyDown" />
+                                        <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding CommitSectionRenameCommand}" Margin="2,0,0,0">
+                                            <Path Data="{StaticResource IconCheck}" Width="10" Height="10" Stroke="{StaticResource OkBrush}" StrokeThickness="1.8" Stretch="Uniform" />
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
                                 <TextBlock Text="{Binding CpuTempC, StringFormat={}{0:0}°C, TargetNullValue=--°C}"
                                            Style="{StaticResource HeroNumber}" FontSize="26" HorizontalAlignment="Right" />
                             </Grid>
 
                             <TextBlock Grid.Row="1" Text="{Binding CpuName}" FontSize="9.5" Foreground="{StaticResource InkMutedBrush}"
-                                       Margin="0,-6,0,8" TextTrimming="CharacterEllipsis" />
+                                       Margin="0,-4,0,6" TextTrimming="CharacterEllipsis" />
 
-                            <UniformGrid Grid.Row="2" Columns="2" Rows="2">
-                                <StackPanel Margin="0,0,0,6">
+                            <UniformGrid Grid.Row="2" Columns="2" Rows="2" Margin="0,0,0,6">
+                                <StackPanel Margin="0,0,0,4">
                                     <TextBlock Text="CLOCK" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding CpuClockGHz, StringFormat={}{0:0.00} GHz, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding CpuClockGHz, StringFormat={}{0:0.00} GHz, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13" />
                                 </StackPanel>
-                                <StackPanel Margin="0,0,0,6">
+                                <StackPanel Margin="0,0,0,4">
                                     <TextBlock Text="LOAD" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding CpuLoadPercent, StringFormat={}{0:0}%, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding CpuLoadPercent, StringFormat={}{0:0}%, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="POWER" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding CpuPowerWatts, StringFormat={}{0:0} W, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding CpuPowerWatts, StringFormat={}{0:0} W, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Text="VCORE" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding CpuVoltageV, StringFormat={}{0:0.00} V, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding CpuVoltageV, StringFormat={}{0:0.00} V, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13" />
                                 </StackPanel>
                             </UniformGrid>
+
+                            <!-- CPU Temp Sparkline -->
+                            <controls:RamSparkline Grid.Row="3" Values="{Binding CpuTempHistory}" StrokeBrush="{StaticResource WarnBrush}" Height="28" VerticalAlignment="Bottom" />
                         </Grid>
                     </Border>
 
                     <!-- RAM CARD -->
-                    <Border Grid.Column="4" Style="{StaticResource FlatCard}">
+                    <Border Grid.Column="4" Style="{StaticResource FlatCard}"
+                            Visibility="{Binding RamAvailable, Converter={StaticResource BoolToVis}}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -273,7 +331,18 @@
                             <Grid Grid.Row="0" Margin="0,0,0,6">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Path Data="{StaticResource IconRam}" Width="15" Height="15" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" Stretch="Uniform" Margin="0,0,6,0" />
-                                    <TextBlock Text="RAM" Style="{StaticResource SectionLabel}" />
+                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingRamTitle, Converter={StaticResource InvBoolToVis}}">
+                                        <TextBlock Text="{Binding RamSectionTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                                        <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding BeginSectionRenameCommand}" CommandParameter="ram" Margin="3,0,0,0" ToolTip="Rename section">
+                                            <Path Data="{StaticResource IconEdit}" Width="9.5" Height="9.5" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                                        </Button>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingRamTitle, Converter={StaticResource BoolToVis}}">
+                                        <TextBox Text="{Binding SectionRenameDraft, UpdateSourceTrigger=PropertyChanged}" Width="74" FontSize="11" Padding="3,1" KeyDown="OnSectionRenameKeyDown" />
+                                        <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding CommitSectionRenameCommand}" Margin="2,0,0,0">
+                                            <Path Data="{StaticResource IconCheck}" Width="10" Height="10" Stroke="{StaticResource OkBrush}" StrokeThickness="1.8" Stretch="Uniform" />
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
                                 <TextBlock Text="{Binding RamLoadPercent, StringFormat={}{0:0}%, TargetNullValue=--%}"
                                            Style="{StaticResource HeroNumber}" FontSize="26" HorizontalAlignment="Right" />
@@ -299,39 +368,74 @@
                     </Border>
 
                     <!-- MOTHERBOARD / STORAGE CARD -->
-                    <Border Grid.Column="6" Style="{StaticResource FlatCard}">
+                    <Border Grid.Column="6" Style="{StaticResource FlatCard}"
+                            Visibility="{Binding MoboAvailable, Converter={StaticResource BoolToVis}}">
                         <Grid>
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
                                 <Path Data="{StaticResource IconMobo}" Width="14" Height="14" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" Stretch="Uniform" Margin="0,0,6,0" />
-                                <TextBlock Text="BOARD" Style="{StaticResource SectionLabel}" />
+                                <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingBoardTitle, Converter={StaticResource InvBoolToVis}}">
+                                    <TextBlock Text="{Binding BoardSectionTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                                    <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding BeginSectionRenameCommand}" CommandParameter="board" Margin="3,0,0,0" ToolTip="Rename section">
+                                        <Path Data="{StaticResource IconEdit}" Width="9.5" Height="9.5" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Visibility="{Binding IsEditingBoardTitle, Converter={StaticResource BoolToVis}}">
+                                    <TextBox Text="{Binding SectionRenameDraft, UpdateSourceTrigger=PropertyChanged}" Width="76" FontSize="11" Padding="3,1" KeyDown="OnSectionRenameKeyDown" />
+                                    <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding CommitSectionRenameCommand}" Margin="2,0,0,0">
+                                        <Path Data="{StaticResource IconCheck}" Width="10" Height="10" Stroke="{StaticResource OkBrush}" StrokeThickness="1.8" Stretch="Uniform" />
+                                    </Button>
+                                </StackPanel>
                             </StackPanel>
 
-                            <UniformGrid Grid.Row="1" Columns="2" Rows="2">
-                                <StackPanel Margin="0,0,0,6">
+                            <WrapPanel Grid.Row="1" Margin="0,0,0,4">
+                                <StackPanel Width="92" Margin="0,0,6,6" Visibility="{Binding MoboTempC, Converter={StaticResource NullToVis}}">
                                     <TextBlock Text="SYSTEM" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding MoboTempC, StringFormat={}{0:0}°C, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding MoboTempC, StringFormat={}{0:0}°C}" Style="{StaticResource MetricValue}" FontSize="13.5" />
                                 </StackPanel>
-                                <StackPanel Margin="0,0,0,6">
+                                <StackPanel Width="92" Margin="0,0,6,6" Visibility="{Binding VrmTempC, Converter={StaticResource NullToVis}}">
                                     <TextBlock Text="VRM" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding VrmTempC, StringFormat={}{0:0}°C, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding VrmTempC, StringFormat={}{0:0}°C}" Style="{StaticResource MetricValue}" FontSize="13.5" />
                                 </StackPanel>
-                                <StackPanel>
+                                <StackPanel Width="92" Margin="0,0,6,6" Visibility="{Binding ChipsetTempC, Converter={StaticResource NullToVis}}">
                                     <TextBlock Text="CHIPSET" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding ChipsetTempC, StringFormat={}{0:0}°C, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding ChipsetTempC, StringFormat={}{0:0}°C}" Style="{StaticResource MetricValue}" FontSize="13.5" />
                                 </StackPanel>
-                                <StackPanel>
+                                <StackPanel Width="92" Margin="0,0,6,6" Visibility="{Binding NvmeTempC, Converter={StaticResource NullToVis}}">
                                     <TextBlock Text="NVME" Style="{StaticResource MetricLabel}" />
-                                    <TextBlock Text="{Binding NvmeTempC, StringFormat={}{0:0}°C, TargetNullValue=--}" Style="{StaticResource MetricValue}" FontSize="13.5" />
+                                    <TextBlock Text="{Binding NvmeTempC, StringFormat={}{0:0}°C}" Style="{StaticResource MetricValue}" FontSize="13.5" />
                                 </StackPanel>
-                            </UniformGrid>
+                            </WrapPanel>
 
-                            <TextBlock Grid.Row="2" FontSize="9" Foreground="{StaticResource InkMutedBrush}" Margin="0,6,0,0">
+                            <!-- Extra motherboard temperatures -->
+                            <ItemsControl Grid.Row="2" ItemsSource="{Binding ExtraTemperatures}"
+                                          Visibility="{Binding HasExtraTemps, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{StaticResource SurfaceMutedBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="2" Padding="5,2" Margin="0,0,4,4">
+                                            <TextBlock FontSize="9.5" Typography.NumeralAlignment="Tabular">
+                                                <Run Text="{Binding Label}" Foreground="{StaticResource InkMutedBrush}" />
+                                                <Run Text=" " />
+                                                <Run Text="{Binding ValueC, StringFormat={}{0:0}°C}" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}" />
+                                            </TextBlock>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Grid.Row="3" FontSize="9" Foreground="{StaticResource InkMutedBrush}" Margin="0,4,0,0"
+                                       Visibility="{Binding FailSafeEnabled, Converter={StaticResource BoolToVis}}">
                                 <Run Text="FAIL-SAFE: GPU " />
                                 <Run Text="{Binding CriticalGpuTempC, StringFormat={}{0:0}°}" FontWeight="SemiBold" />
                                 <Run Text=" / CPU " />
@@ -341,11 +445,23 @@
                     </Border>
                 </Grid>
 
-                <!-- ROW 2: ALL FANS SIDE-BY-SIDE (CIRCULAR RPM GAUGES + AUTO/MAN/CURVE + LIVE CURVE GRAPH) -->
-                <ItemsControl Grid.Row="1" ItemsSource="{Binding VisibleFans}">
+                <!-- Empty state when all fans hidden or off -->
+                <Border Grid.Row="1" Style="{StaticResource FlatCard}" Padding="24"
+                        Visibility="{Binding HasNoVisibleFans, Converter={StaticResource BoolToVis}}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="No active fans detected or all fans are hidden." FontSize="12" Foreground="{StaticResource InkSecondaryBrush}" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button Style="{StaticResource FlatButton}" Content="{Binding LblRescan}" Command="{Binding RescanHardwareCommand}" Margin="0,0,6,0" />
+                            <Button Style="{StaticResource FlatButton}" Content="SHOW ALL" Command="{Binding UnhideAllFansCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ROW 2: RESPONSIVE FAN CARDS -->
+                <ItemsControl Grid.Row="1" ItemsSource="{Binding VisibleFans}" FlowDirection="LeftToRight">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <UniformGrid Columns="3" />
+                            <UniformGrid Columns="3" Loaded="OnFansGridLoaded" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -358,31 +474,58 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
 
-                                    <!-- Fan Header -->
+                                    <!-- Fan Header with Inline Rename + Manual Hide -->
                                     <Grid Grid.Row="0" Margin="0,0,0,6">
                                         <StackPanel Orientation="Vertical" VerticalAlignment="Center">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding DisplayLabel}" Style="{StaticResource SectionLabel}" FontSize="11.5" />
-                                                <Border Margin="6,0,0,0" Padding="5,1" CornerRadius="2" BorderThickness="1"
+                                            <!-- Normal label + rename button -->
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                                        Visibility="{Binding IsRenaming, Converter={StaticResource InvBoolToVis}}">
+                                                <TextBlock Text="{Binding DisplayLabel}" Style="{StaticResource SectionLabel}" FontSize="11.5" MaxWidth="140" TextTrimming="CharacterEllipsis" />
+                                                <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding BeginRenameCommand}" Margin="3,0,0,0" ToolTip="Rename fan">
+                                                    <Path Data="{StaticResource IconEdit}" Width="10" Height="10" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                                                </Button>
+                                                <Border Margin="4,0,0,0" Padding="5,1" CornerRadius="2" BorderThickness="1"
                                                         BorderBrush="{StaticResource LineBrush}" Background="{StaticResource SurfaceMutedBrush}">
-                                                    <TextBlock Text="{Binding StatusBadge}" FontSize="8" FontWeight="Bold"
+                                                    <TextBlock Text="{Binding StatusBadge}" FontSize="8.5" FontWeight="Bold"
                                                                Foreground="{StaticResource InkSecondaryBrush}" />
                                                 </Border>
                                             </StackPanel>
-                                            <TextBlock Text="{Binding Name}" FontSize="8.5" Foreground="{StaticResource InkMutedBrush}" Margin="0,1,0,0" />
+
+                                            <!-- Inline rename TextBox -->
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                                        Visibility="{Binding IsRenaming, Converter={StaticResource BoolToVis}}">
+                                                <TextBox Text="{Binding RenameDraft, UpdateSourceTrigger=PropertyChanged}"
+                                                         Width="120" FontSize="11" Padding="4,1"
+                                                         KeyDown="OnFanRenameKeyDown" />
+                                                <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding CommitRenameCommand}" Margin="2,0,0,0" ToolTip="Save name (Enter)">
+                                                    <Path Data="{StaticResource IconCheck}" Width="11" Height="11" Stroke="{StaticResource OkBrush}" StrokeThickness="1.8" Stretch="Uniform" />
+                                                </Button>
+                                                <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding ResetNameCommand}" Margin="1,0,0,0" ToolTip="Reset to default name">
+                                                    <Path Data="{StaticResource IconReset}" Width="10" Height="10" Stroke="{StaticResource InkMutedBrush}" StrokeThickness="1.6" Stretch="Uniform" />
+                                                </Button>
+                                                <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding CancelRenameCommand}" Margin="1,0,0,0" ToolTip="Cancel (Esc)">
+                                                    <Path Data="{StaticResource IconClose}" Width="9" Height="9" Stroke="{StaticResource InkSecondaryBrush}" StrokeThickness="1.7" Stretch="Uniform" />
+                                                </Button>
+                                            </StackPanel>
+
+                                            <TextBlock Text="{Binding Name}" FontSize="9" Foreground="{StaticResource InkMutedBrush}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" MaxWidth="190" />
                                         </StackPanel>
 
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <Button Style="{StaticResource FlatButton}" Content="TEST" Padding="6,2" Margin="0,0,3,0" FontSize="9"
                                                     Command="{Binding TestPulseCommand}" IsEnabled="{Binding CanEdit}"
-                                                    ToolTip="Pulse this fan at 90% for 3.5s to identify it physically" />
+                                                    ToolTip="Pulse this fan at Turbo speed for 3.5s to identify it physically" />
                                             <Button Style="{StaticResource FlatButton}" Padding="5,2" Margin="0,0,3,0"
                                                     Command="{Binding CopyToGroupCommand}" IsEnabled="{Binding CanEdit}" ToolTip="Copy curve/mode to same fan group">
                                                 <Path Data="{StaticResource IconCopy}" Width="11" Height="11" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" Stretch="Uniform" />
                                             </Button>
-                                            <Button Style="{StaticResource FlatButton}" Padding="5,2"
-                                                    Command="{Binding ResetDefaultCommand}" IsEnabled="{Binding CanEdit}" ToolTip="Reset curve to default">
+                                            <Button Style="{StaticResource FlatButton}" Padding="5,2" Margin="0,0,3,0"
+                                                    Command="{Binding ResetDefaultCommand}" IsEnabled="{Binding CanEdit}" ToolTip="Reset curve to balanced default">
                                                 <Path Data="{StaticResource IconReset}" Width="11" Height="11" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" Stretch="Uniform" />
+                                            </Button>
+                                            <Button Style="{StaticResource FlatButton}" Padding="5,2"
+                                                    Command="{Binding HideFanCommand}" ToolTip="Hide this fan card (restore in Settings)">
+                                                <Path Data="{StaticResource IconEyeOff}" Width="11" Height="11" Stroke="{StaticResource InkMutedBrush}" StrokeThickness="1.5" Stretch="Uniform" />
                                             </Button>
                                         </StackPanel>
                                     </Grid>
@@ -400,40 +543,43 @@
                                                                    Rpm="{Binding Rpm}"
                                                                    Percent="{Binding Percent}"
                                                                    Label="{Binding DisplayLabel}"
-                                                                   IsAvailable="{Binding IsAvailable}"
+                                                                   IsAvailable="{Binding IsEffectivelyPresent}"
                                                                    IsAlert="{Binding IsFailSafeActive}" />
 
                                         <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                            <!-- AUTO | MANUAL | CURVE -->
+                                            <!-- AUTO | MANUAL | CURVE with unique GroupName per fan -->
                                             <UniformGrid Columns="3" Margin="0,0,0,6">
                                                 <RadioButton Style="{StaticResource FlatRadioTab}" Content="AUTO"
+                                                             GroupName="{Binding Id}"
                                                              IsChecked="{Binding IsAutoMode}" IsEnabled="{Binding CanEdit}"
                                                              Padding="4,4" FontSize="9.5" Margin="0,0,3,0" />
                                                 <RadioButton Style="{StaticResource FlatRadioTab}" Content="MAN"
+                                                             GroupName="{Binding Id}"
                                                              IsChecked="{Binding IsManualMode}" IsEnabled="{Binding CanEdit}"
                                                              Padding="4,4" FontSize="9.5" Margin="0,0,3,0" />
                                                 <RadioButton Style="{StaticResource FlatRadioTab}" Content="CURVE"
+                                                             GroupName="{Binding Id}"
                                                              IsChecked="{Binding IsCurveMode}" IsEnabled="{Binding CanEdit}"
                                                              Padding="4,4" FontSize="9.5" />
                                             </UniformGrid>
 
-                                            <!-- Role override for motherboard headers (CPU / PUMP / CASE / FIXED) -->
+                                            <!-- Role override for motherboard headers -->
                                             <Grid Margin="0,0,0,5" Visibility="{Binding IsMotherboardFan, Converter={StaticResource BoolToVis}}">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="32" />
+                                                    <ColumnDefinition Width="34" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="ROLE" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" />
                                                 <ComboBox Grid.Column="1" Style="{StaticResource FlatComboBox}"
                                                           ItemsSource="{Binding DataContext.FanRoles, RelativeSource={RelativeSource AncestorType=Window}}"
                                                           SelectedItem="{Binding Role}"
-                                                          ToolTip="Tag which header is CPU, PUMP, CASE, or FIXED (constant 12V skipped by presets)" />
+                                                          ToolTip="Tag which header is CPU, PUMP, CASE, or FIXED" />
                                             </Grid>
 
                                             <!-- Temperature sensor binding -->
                                             <Grid Margin="0,0,0,5">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="32" />
+                                                    <ColumnDefinition Width="34" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="SRC" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" />
@@ -443,37 +589,49 @@
                                                           IsEnabled="{Binding CanEdit}" />
                                             </Grid>
 
-                                            <!-- Manual Slider + Target Readout -->
+                                            <!-- Manual Slider + exact numeric input -->
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="34" />
+                                                    <ColumnDefinition Width="38" />
+                                                    <ColumnDefinition Width="12" />
                                                 </Grid.ColumnDefinitions>
                                                 <Slider Style="{StaticResource FlatSlider}"
                                                         Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
                                                         Value="{Binding ManualSpeedPercent, Mode=TwoWay}"
                                                         IsEnabled="{Binding IsManualMode}" />
-                                                <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                           Text="{Binding ManualSpeedPercent, StringFormat={}{0:0}%}"
-                                                           FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource InkBrush}"
-                                                           Typography.NumeralAlignment="Tabular" />
+                                                <TextBox Grid.Column="1" Margin="4,0,0,0" Padding="2,1" FontSize="10" FontWeight="SemiBold"
+                                                         HorizontalContentAlignment="Right" VerticalContentAlignment="Center"
+                                                         Text="{Binding ManualSpeedPercent, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"
+                                                         IsEnabled="{Binding IsManualMode}"
+                                                         BorderBrush="{StaticResource LineBrush}" />
+                                                <TextBlock Grid.Column="2" Text="%" FontSize="9.5" Foreground="{StaticResource InkMutedBrush}"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
                                             </Grid>
 
-                                            <TextBlock Text="{Binding TargetReadout}"
-                                                       FontSize="8.5" FontWeight="Bold"
-                                                       Foreground="{StaticResource AccentBlueBrush}"
-                                                       Margin="0,2,0,0"
-                                                       Typography.NumeralAlignment="Tabular" />
+                                            <Grid Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding TargetReadout}"
+                                                           FontSize="9" FontWeight="Bold"
+                                                           Foreground="{StaticResource AccentBlueBrush}"
+                                                           VerticalAlignment="Center"
+                                                           Typography.NumeralAlignment="Tabular" />
+                                                <CheckBox Content="SYNC" IsChecked="{Binding SyncWithGroup}"
+                                                          IsEnabled="{Binding CanEdit}"
+                                                          FontSize="8.5" Foreground="{StaticResource InkMutedBrush}"
+                                                          HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                          ToolTip="Synchronize mode and curve across synced fans in the same group" />
+                                            </Grid>
                                         </StackPanel>
                                     </Grid>
 
-                                    <!-- Interactive Curve Grid (10-100°C x 10-100%) -->
+                                    <!-- Interactive Curve Grid (10-100°C x 0-100%) -->
                                     <controls:FanCurveEditor Grid.Row="2"
                                                              Points="{Binding CurvePoints, Mode=TwoWay}"
                                                              CurrentTempC="{Binding CurrentTempC}"
                                                              CurrentSpeedPercent="{Binding Percent}"
-                                                             IsAvailable="{Binding IsAvailable}"
+                                                             IsAvailable="{Binding IsEffectivelyPresent}"
                                                              IsEditable="{Binding CanEdit}"
+                                                             IsAlert="{Binding IsFailSafeActive}"
                                                              Height="178"
                                                              CurveChanged="OnCurveEditorChanged" />
                                 </Grid>
@@ -484,122 +642,197 @@
             </Grid>
         </ScrollViewer>
 
+        <!-- INLINE PROFILE RENAME MODAL -->
+        <Border Grid.RowSpan="2" Background="#66FFFFFF"
+                MouseLeftButtonDown="OnOverlayBackdropClick"
+                Visibility="{Binding IsEditingAnyProfile, Converter={StaticResource BoolToVis}}">
+            <Border Style="{StaticResource FlatCard}" Width="300" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    BorderBrush="{StaticResource LineStrongBrush}" Padding="16">
+                <StackPanel>
+                    <TextBlock Text="RENAME PROFILE" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+                    <TextBox Text="{Binding ProfileRenameDraft, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="12" Padding="8,6" Margin="0,0,0,10"
+                             KeyDown="OnProfileRenameKeyDown" />
+                    <UniformGrid Columns="2">
+                        <Button Style="{StaticResource FlatButton}" Content="CANCEL" Command="{Binding CancelProfileRenameCommand}" Margin="0,0,4,0" />
+                        <Button Style="{StaticResource FlatPrimaryButton}" Content="SAVE" Command="{Binding CommitProfileRenameCommand}" Margin="4,0,0,0" />
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+        </Border>
+
         <!-- SMART AUTO-CURVE GENERATOR OVERLAY -->
         <Border Grid.RowSpan="2" Background="#66FFFFFF"
+                MouseLeftButtonDown="OnOverlayBackdropClick"
                 Visibility="{Binding IsAutoTuneOpen, Converter={StaticResource BoolToVis}}">
-            <Border Style="{StaticResource FlatCard}" Width="340" VerticalAlignment="Center" HorizontalAlignment="Center"
+            <Border Style="{StaticResource FlatCard}" Width="350" VerticalAlignment="Center" HorizontalAlignment="Center"
                     BorderBrush="{StaticResource LineStrongBrush}" Padding="16">
                 <StackPanel>
                     <Grid Margin="0,0,0,12">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="{StaticResource IconAuto}" Width="14" Height="14" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" Margin="0,0,6,0" />
-                            <TextBlock Text="AUTO-CURVE" Style="{StaticResource SectionLabel}" FontSize="12" />
+                            <TextBlock Text="{Binding LblAutoCurve}" Style="{StaticResource SectionLabel}" FontSize="12" />
                         </StackPanel>
                         <Button Style="{StaticResource FlatButton}" Command="{Binding ToggleAutoTuneCommand}" HorizontalAlignment="Right" Padding="5,3">
                             <Path Data="{StaticResource IconClose}" Width="10" Height="10" Stroke="{StaticResource InkBrush}" StrokeThickness="1.7" Stretch="Uniform" />
                         </Button>
                     </Grid>
 
-                    <Grid Margin="0,0,0,8">
+                    <Grid Margin="0,0,0,4">
                         <TextBlock Text="IDLE °C" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding AutoIdleTemp, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="11" FontWeight="Bold" />
                     </Grid>
-                    <Slider Style="{StaticResource FlatSlider}" Minimum="20" Maximum="60" Value="{Binding AutoIdleTemp}" Margin="0,0,0,10" />
+                    <Slider Style="{StaticResource FlatSlider}" Minimum="20" Maximum="65" Value="{Binding AutoIdleTemp}" Margin="0,0,0,10" />
 
-                    <Grid Margin="0,0,0,8">
+                    <Grid Margin="0,0,0,4">
                         <TextBlock Text="MAX °C" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding AutoMaxTemp, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="11" FontWeight="Bold" />
                     </Grid>
-                    <Slider Style="{StaticResource FlatSlider}" Minimum="55" Maximum="92" Value="{Binding AutoMaxTemp}" Margin="0,0,0,10" />
+                    <Slider Style="{StaticResource FlatSlider}" Minimum="50" Maximum="95" Value="{Binding AutoMaxTemp}" Margin="0,0,0,10" />
 
-                    <Grid Margin="0,0,0,8">
+                    <Grid Margin="0,0,0,4">
                         <TextBlock Text="MIN %" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding AutoMinSpeed, StringFormat={}{0:0}%}" HorizontalAlignment="Right" FontSize="11" FontWeight="Bold" />
                     </Grid>
-                    <Slider Style="{StaticResource FlatSlider}" Minimum="0" Maximum="60" Value="{Binding AutoMinSpeed}" Margin="0,0,0,10" />
+                    <Slider Style="{StaticResource FlatSlider}" Minimum="0" Maximum="70" Value="{Binding AutoMinSpeed}" Margin="0,0,0,10" />
 
-                    <Grid Margin="0,0,0,8">
+                    <Grid Margin="0,0,0,4">
                         <TextBlock Text="MAX %" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding AutoMaxSpeed, StringFormat={}{0:0}%}" HorizontalAlignment="Right" FontSize="11" FontWeight="Bold" />
                     </Grid>
-                    <Slider Style="{StaticResource FlatSlider}" Minimum="60" Maximum="100" Value="{Binding AutoMaxSpeed}" Margin="0,0,0,10" />
+                    <Slider Style="{StaticResource FlatSlider}" Minimum="50" Maximum="100" Value="{Binding AutoMaxSpeed}" Margin="0,0,0,10" />
 
                     <CheckBox Content="Zero-RPM (GPU &amp; Case only)" IsChecked="{Binding AutoZeroRpm}" FontSize="11" Margin="0,0,0,14" />
 
-                    <Button Style="{StaticResource FlatPrimaryButton}" Content="APPLY ALL" Command="{Binding ApplyAutoTuneCommand}" Padding="10,7" />
+                    <Button Style="{StaticResource FlatPrimaryButton}" Content="{Binding AutoTuneApplyLabel}" Command="{Binding ApplyAutoTuneCommand}" Padding="10,7" />
                 </StackPanel>
             </Border>
         </Border>
 
         <!-- SETTINGS & SAFETY OVERLAY -->
         <Border Grid.RowSpan="2" Background="#66FFFFFF"
+                MouseLeftButtonDown="OnOverlayBackdropClick"
                 Visibility="{Binding IsSettingsOpen, Converter={StaticResource BoolToVis}}">
-            <Border Style="{StaticResource FlatCard}" Width="380" VerticalAlignment="Center" HorizontalAlignment="Center"
+            <Border Style="{StaticResource FlatCard}" Width="420" MaxHeight="620" VerticalAlignment="Center" HorizontalAlignment="Center"
                     BorderBrush="{StaticResource LineStrongBrush}" Padding="16">
-                <StackPanel>
-                    <Grid Margin="0,0,0,12">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="{StaticResource IconGear}" Width="14" Height="14" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" Margin="0,0,6,0" />
-                            <TextBlock Text="SETTINGS &amp; SAFETY" Style="{StaticResource SectionLabel}" FontSize="12" />
-                        </StackPanel>
-                        <Button Style="{StaticResource FlatButton}" Command="{Binding ToggleSettingsCommand}" HorizontalAlignment="Right" Padding="5,3">
-                            <Path Data="{StaticResource IconClose}" Width="10" Height="10" Stroke="{StaticResource InkBrush}" StrokeThickness="1.7" Stretch="Uniform" />
-                        </Button>
-                    </Grid>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,4,0">
+                        <Grid Margin="0,0,0,12">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconGear}" Width="14" Height="14" Stroke="{StaticResource InkBrush}" StrokeThickness="1.6" Stretch="Uniform" Margin="0,0,6,0" />
+                                <TextBlock Text="{Binding LblSettingsTitle}" Style="{StaticResource SectionLabel}" FontSize="12" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Style="{StaticResource FlatButton}" Content="EN / FA" Command="{Binding ToggleLanguageCommand}" Padding="6,3" Margin="0,0,6,0" FontSize="9.5" ToolTip="Switch English / Persian" />
+                                <Button Style="{StaticResource FlatButton}" Command="{Binding ToggleSettingsCommand}" Padding="5,3">
+                                    <Path Data="{StaticResource IconClose}" Width="10" Height="10" Stroke="{StaticResource InkBrush}" StrokeThickness="1.7" Stretch="Uniform" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
 
-                    <!-- Refresh Rate -->
-                    <TextBlock Text="POLL RATE" Style="{StaticResource MetricLabel}" Margin="0,0,0,4" />
-                    <UniformGrid Columns="3" Margin="0,0,0,10">
-                        <Button Style="{StaticResource FlatButton}" Content="0.5s" Command="{Binding SetRefreshCommand}" CommandParameter="500" Margin="0,0,4,0" />
-                        <Button Style="{StaticResource FlatButton}" Content="1.0s" Command="{Binding SetRefreshCommand}" CommandParameter="1000" Margin="0,0,4,0" />
-                        <Button Style="{StaticResource FlatButton}" Content="2.0s" Command="{Binding SetRefreshCommand}" CommandParameter="2000" />
-                    </UniformGrid>
+                        <!-- Refresh Rate with active highlight -->
+                        <TextBlock Text="{Binding LblPollRate}" Style="{StaticResource MetricLabel}" Margin="0,0,0,4" />
+                        <UniformGrid Columns="3" Margin="0,0,0,10" FlowDirection="LeftToRight">
+                            <Button Style="{StaticResource FlatSelectableButton}" Tag="{Binding IsRefresh500}" Content="0.5s" Command="{Binding SetRefreshCommand}" CommandParameter="500" Margin="0,0,4,0" />
+                            <Button Style="{StaticResource FlatSelectableButton}" Tag="{Binding IsRefresh1000}" Content="1.0s" Command="{Binding SetRefreshCommand}" CommandParameter="1000" Margin="0,0,4,0" />
+                            <Button Style="{StaticResource FlatSelectableButton}" Tag="{Binding IsRefresh2000}" Content="2.0s" Command="{Binding SetRefreshCommand}" CommandParameter="2000" />
+                        </UniformGrid>
 
-                    <CheckBox Content="Minimize to tray on close" IsChecked="{Binding MinimizeToTrayOnClose}" FontSize="11" Margin="0,0,0,6" />
-                    <CheckBox Content="Start with Windows" IsChecked="{Binding StartWithWindows}" FontSize="11" Margin="0,0,0,6" />
-                    <CheckBox Content="Hide N/A fans" IsChecked="{Binding HideUnavailableFans}" FontSize="11" Margin="0,0,0,6" />
-                    <CheckBox Content="Include CASE fans in global presets (default: GPU &amp; CPU only)" IsChecked="{Binding IncludeCaseFansInGlobalPresets}" FontSize="11" Margin="0,0,0,10" />
+                        <CheckBox Content="{Binding LblMinToTray}" IsChecked="{Binding MinimizeToTrayOnClose}" FontSize="11" Margin="0,0,0,5" />
+                        <CheckBox Content="{Binding LblStartWithWin}" IsChecked="{Binding StartWithWindows}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,5" />
+                        <CheckBox Content="{Binding LblStartMinimized}" IsChecked="{Binding StartMinimizedToTray}" FontSize="11" Margin="18,0,0,5" />
+                        <CheckBox Content="{Binding LblAutoSave}" IsChecked="{Binding AutoSaveChanges}" FontSize="11" Margin="0,0,0,5" />
+                        <CheckBox Content="{Binding LblHideUnavail}" IsChecked="{Binding HideUnavailableFans}" FontSize="11" Margin="0,0,0,5" />
+                        <CheckBox Content="{Binding LblIncludeCase}" IsChecked="{Binding IncludeCaseFansInGlobalPresets}" FontSize="11" Margin="0,0,0,5" />
+                        <CheckBox Content="{Binding LblDemoMode}" IsChecked="{Binding PreferSimulationMode}" FontSize="11" Margin="0,0,0,10" />
 
-                    <Border BorderBrush="{StaticResource LineSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,2,0,10" />
+                        <Border BorderBrush="{StaticResource LineSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,2,0,10" />
 
-                    <CheckBox Content="Fail-Safe 100% on critical temp" IsChecked="{Binding FailSafeEnabled}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <!-- Turbo baseline ceiling (scales other presets relative to it!) -->
+                        <Grid Margin="0,0,0,3">
+                            <TextBlock Text="{Binding LblTurboCeiling}" Style="{StaticResource MetricLabel}" />
+                            <TextBlock Text="{Binding TurboSpeedPercent, StringFormat={}{0:0}%}" HorizontalAlignment="Right" FontSize="10.5" FontWeight="Bold" />
+                        </Grid>
+                        <Slider Style="{StaticResource FlatSlider}" Minimum="60" Maximum="100" Value="{Binding TurboSpeedPercent}" Margin="0,0,0,10" />
 
-                    <Grid Margin="0,0,0,3">
-                        <TextBlock Text="CRITICAL GPU" Style="{StaticResource MetricLabel}" />
-                        <TextBlock Text="{Binding CriticalGpuTempC, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="10.5" FontWeight="Bold" />
-                    </Grid>
-                    <Slider Style="{StaticResource FlatSlider}" Minimum="70" Maximum="100" Value="{Binding CriticalGpuTempC}" Margin="0,0,0,8" />
+                        <CheckBox Content="{Binding LblFailSafe}" IsChecked="{Binding FailSafeEnabled}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,6" />
 
-                    <Grid Margin="0,0,0,3">
-                        <TextBlock Text="CRITICAL CPU" Style="{StaticResource MetricLabel}" />
-                        <TextBlock Text="{Binding CriticalCpuTempC, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="10.5" FontWeight="Bold" />
-                    </Grid>
-                    <Slider Style="{StaticResource FlatSlider}" Minimum="75" Maximum="105" Value="{Binding CriticalCpuTempC}" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,3">
+                            <TextBlock Text="CRITICAL GPU" Style="{StaticResource MetricLabel}" />
+                            <TextBlock Text="{Binding CriticalGpuTempC, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="10.5" FontWeight="Bold" />
+                        </Grid>
+                        <Slider Style="{StaticResource FlatSlider}" Minimum="70" Maximum="100" Value="{Binding CriticalGpuTempC}"
+                                IsEnabled="{Binding FailSafeEnabled}" Margin="0,0,0,6" />
 
-                    <CheckBox Content="Enforce minimum CPU fan %" IsChecked="{Binding EnforceMinimumCpuFanSpeed}" FontSize="11" Margin="0,0,0,4" />
-                    <Grid Margin="0,0,0,3">
-                        <TextBlock Text="MIN CPU %" Style="{StaticResource MetricLabel}" />
-                        <TextBlock Text="{Binding MinimumCpuFanPercent, StringFormat={}{0:0}%}" HorizontalAlignment="Right" FontSize="10.5" FontWeight="Bold" />
-                    </Grid>
-                    <Slider Style="{StaticResource FlatSlider}" Minimum="15" Maximum="60" Value="{Binding MinimumCpuFanPercent}" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,3">
+                            <TextBlock Text="CRITICAL CPU" Style="{StaticResource MetricLabel}" />
+                            <TextBlock Text="{Binding CriticalCpuTempC, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="10.5" FontWeight="Bold" />
+                        </Grid>
+                        <Slider Style="{StaticResource FlatSlider}" Minimum="75" Maximum="105" Value="{Binding CriticalCpuTempC}"
+                                IsEnabled="{Binding FailSafeEnabled}" Margin="0,0,0,8" />
 
-                    <UniformGrid Columns="2">
-                        <StackPanel Margin="0,0,8,0">
-                            <Grid>
-                                <TextBlock Text="HYSTERESIS" Style="{StaticResource MetricLabel}" />
-                                <TextBlock Text="{Binding GlobalHysteresisC, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="10" FontWeight="Bold" />
+                        <CheckBox Content="{Binding LblEnforceMinCpu}" IsChecked="{Binding EnforceMinimumCpuFanSpeed}" FontSize="11" Margin="0,0,0,4" />
+                        <Grid Margin="0,0,0,3">
+                            <TextBlock Text="MIN CPU %" Style="{StaticResource MetricLabel}" />
+                            <TextBlock Text="{Binding MinimumCpuFanPercent, StringFormat={}{0:0}%}" HorizontalAlignment="Right" FontSize="10.5" FontWeight="Bold" />
+                        </Grid>
+                        <Slider Style="{StaticResource FlatSlider}" Minimum="15" Maximum="60" Value="{Binding MinimumCpuFanPercent}"
+                                IsEnabled="{Binding EnforceMinimumCpuFanSpeed}" Margin="0,0,0,8" />
+
+                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                            <StackPanel Margin="0,0,8,0">
+                                <Grid>
+                                    <TextBlock Text="HYSTERESIS" Style="{StaticResource MetricLabel}" />
+                                    <TextBlock Text="{Binding GlobalHysteresisC, StringFormat={}{0:0}°C}" HorizontalAlignment="Right" FontSize="10" FontWeight="Bold" />
+                                </Grid>
+                                <Slider Style="{StaticResource FlatSlider}" Minimum="0" Maximum="10" Value="{Binding GlobalHysteresisC}" />
+                            </StackPanel>
+                            <StackPanel Margin="8,0,0,0">
+                                <Grid>
+                                    <TextBlock Text="RAMP" Style="{StaticResource MetricLabel}" />
+                                    <TextBlock Text="{Binding GlobalResponseSeconds, StringFormat={}{0:0.0}s}" HorizontalAlignment="Right" FontSize="10" FontWeight="Bold" />
+                                </Grid>
+                                <Slider Style="{StaticResource FlatSlider}" Minimum="0.5" Maximum="6" Value="{Binding GlobalResponseSeconds}" />
+                            </StackPanel>
+                        </UniformGrid>
+
+                        <!-- Hidden fans restore section -->
+                        <StackPanel Visibility="{Binding HasHiddenFans, Converter={StaticResource BoolToVis}}" Margin="0,0,0,10">
+                            <Border BorderBrush="{StaticResource LineSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,2,0,8" />
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock Text="{Binding LblHiddenFans}" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" />
+                                <Button Style="{StaticResource FlatButton}" Content="SHOW ALL" Padding="5,2" FontSize="9" HorizontalAlignment="Right" Command="{Binding UnhideAllFansCommand}" />
                             </Grid>
-                            <Slider Style="{StaticResource FlatSlider}" Minimum="0" Maximum="10" Value="{Binding GlobalHysteresisC}" />
+                            <ItemsControl ItemsSource="{Binding HiddenFans}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource FlatButton}" Padding="6,2" FontSize="9.5" Margin="0,0,4,4"
+                                                Command="{Binding DataContext.UnhideFanCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding Id}">
+                                            <TextBlock Text="{Binding Label, StringFormat='+ {0}'}" />
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
-                        <StackPanel Margin="8,0,0,0">
-                            <Grid>
-                                <TextBlock Text="RAMP" Style="{StaticResource MetricLabel}" />
-                                <TextBlock Text="{Binding GlobalResponseSeconds, StringFormat={}{0:0.0}s}" HorizontalAlignment="Right" FontSize="10" FontWeight="Bold" />
-                            </Grid>
-                            <Slider Style="{StaticResource FlatSlider}" Minimum="0.5" Maximum="6" Value="{Binding GlobalResponseSeconds}" />
-                        </StackPanel>
-                    </UniformGrid>
-                </StackPanel>
+
+                        <Border BorderBrush="{StaticResource LineSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,2,0,10" />
+
+                        <!-- Utility actions -->
+                        <UniformGrid Columns="5" FlowDirection="LeftToRight">
+                            <Button Style="{StaticResource FlatButton}" Content="{Binding LblRescan}" Command="{Binding RescanHardwareCommand}" Padding="4,4" FontSize="9" Margin="0,0,3,0" />
+                            <Button Style="{StaticResource FlatButton}" Content="{Binding LblExport}" Command="{Binding ExportSettingsCommand}" Padding="4,4" FontSize="9" Margin="0,0,3,0" />
+                            <Button Style="{StaticResource FlatButton}" Content="{Binding LblImport}" Command="{Binding ImportSettingsCommand}" Padding="4,4" FontSize="9" Margin="0,0,3,0" />
+                            <Button Style="{StaticResource FlatButton}" Content="{Binding LblOpenLog}" Command="{Binding OpenLogCommand}" Padding="4,4" FontSize="9" Margin="0,0,3,0" />
+                            <Button Style="{StaticResource FlatButton}" Content="{Binding LblResetAll}" Command="{Binding ResetAllSettingsCommand}" Padding="4,4" FontSize="9" />
+                        </UniformGrid>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
         </Border>
     </Grid>

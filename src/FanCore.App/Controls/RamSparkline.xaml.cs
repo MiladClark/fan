@@ -11,10 +11,20 @@ public partial class RamSparkline : UserControl
         DependencyProperty.Register(nameof(Values), typeof(IEnumerable<double>), typeof(RamSparkline),
             new PropertyMetadata(null, OnValuesChanged));
 
+    public static readonly DependencyProperty StrokeBrushProperty =
+        DependencyProperty.Register(nameof(StrokeBrush), typeof(Brush), typeof(RamSparkline),
+            new PropertyMetadata(null, OnStrokeChanged));
+
     public IEnumerable<double>? Values
     {
         get => (IEnumerable<double>?)GetValue(ValuesProperty);
         set => SetValue(ValuesProperty, value);
+    }
+
+    public Brush? StrokeBrush
+    {
+        get => (Brush?)GetValue(StrokeBrushProperty);
+        set => SetValue(StrokeBrushProperty, value);
     }
 
     public RamSparkline()
@@ -24,6 +34,12 @@ public partial class RamSparkline : UserControl
         {
             if (IsVisible) Redraw();
         };
+    }
+
+    private static void OnStrokeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is RamSparkline spark && e.NewValue is Brush brush)
+            spark.TrendLine.Stroke = brush;
     }
 
     private static void OnValuesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

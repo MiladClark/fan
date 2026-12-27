@@ -8,8 +8,8 @@ public sealed class FanChannelConfig
     public double ManualSpeedPercent { get; set; } = 40;
     public SensorSource SensorSource { get; set; } = SensorSource.Auto;
     public SmartPreset Preset { get; set; } = SmartPreset.Balanced;
-    public double HysteresisC { get; set; } = 3.0;
-    public double ResponseSeconds { get; set; } = 1.5;
+    public double? HysteresisC { get; set; }
+    public double? ResponseSeconds { get; set; }
     public double MinSafePercent { get; set; } = 0;
     public bool SyncWithGroup { get; set; }
     public List<CurvePoint> CurvePoints { get; set; } = new();

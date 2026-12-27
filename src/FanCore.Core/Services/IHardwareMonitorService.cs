@@ -10,4 +10,6 @@ public interface IHardwareMonitorService : IDisposable
     bool TrySetFanSpeed(string fanId, double percent);
     bool TryRestoreFanDefault(string fanId);
     void RestoreAllToDefault();
+    void Rescan() { }
 }
+

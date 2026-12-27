@@ -90,13 +90,14 @@ public sealed class FanSafetyController
         if (config.Mode == FanControlMode.Manual)
         {
             var clamped = Math.Round(ApplyMinimumFloor(config.ManualSpeedPercent, category, config, settings), 0);
+            var wasClamped = clamped > Math.Round(Math.Clamp(config.ManualSpeedPercent, 0, 100), 0) + 0.5;
             _lastOutput[fan.Id] = clamped;
             return new FanControlDecision(
                 UseSoftwareControl: true,
                 TargetPercent: clamped,
                 EffectiveTempC: temp,
                 IsFailSafeActive: false,
-                Reason: $"MAN {clamped:0}%");
+                Reason: wasClamped ? $"MAN {clamped:0}% (MIN)" : $"MAN {clamped:0}%");
         }
 
         // CURVE mode: if sensor reading is missing/invalid, release control safely to hardware AUTO.
@@ -112,13 +113,25 @@ public sealed class FanSafetyController
                 Reason: "NO TEMP → AUTO");
         }
 
-        var hysteresis = Math.Clamp(config.HysteresisC > 0 ? config.HysteresisC : settings.GlobalHysteresisC, 0, 15);
-        var effectiveTemp = ApplyHysteresis(fan.Id, temp.Value, hysteresis);
+        var hysteresis = Math.Clamp(config.HysteresisC ?? settings.GlobalHysteresisC, 0, 15);
+        var effectiveTemp = config.Preset == SmartPreset.Turbo
+            ? temp.Value
+            : ApplyHysteresis(fan.Id, temp.Value, hysteresis);
         var desired = FanCurveEngine.Evaluate(config.CurvePoints, effectiveTemp);
         desired = ApplyMinimumFloor(desired, category, config, settings);
 
-        var responseSec = Math.Clamp(config.ResponseSeconds > 0 ? config.ResponseSeconds : settings.GlobalResponseSeconds, 0.2, 10.0);
-        var smoothed = ApplyRamp(fan.Id, desired, Math.Max(deltaSeconds, 0.1), responseSec);
+        double smoothed;
+        if (config.Preset == SmartPreset.Turbo)
+        {
+            // Immediate response for Turbo preset (no ramp lag).
+            smoothed = desired;
+            _lastOutput[fan.Id] = smoothed;
+        }
+        else
+        {
+            var responseSec = Math.Clamp(config.ResponseSeconds ?? settings.GlobalResponseSeconds, 0.2, 10.0);
+            smoothed = ApplyRamp(fan.Id, desired, Math.Max(deltaSeconds, 0.1), responseSec);
+        }
 
         // Keep integer PWM steps to minimize unnecessary controller writes.
         var rounded = Math.Round(Math.Clamp(smoothed, 0, 100), 0);
@@ -126,6 +139,7 @@ public sealed class FanSafetyController
         {
             SmartPreset.Turbo => $"TURBO {rounded:0}%",
             SmartPreset.Silent => $"SILENT {rounded:0}%",
+            SmartPreset.ZeroRpm when rounded <= 0.5 => "ZERO-RPM",
             SmartPreset.ZeroRpm => $"ZERO {rounded:0}%",
             SmartPreset.Balanced => $"BAL {rounded:0}%",
             _ => $"CURVE {rounded:0}%"
