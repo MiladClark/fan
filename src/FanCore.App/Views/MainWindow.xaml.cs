@@ -46,6 +46,17 @@ public partial class MainWindow : Window
         double width = ActualWidth > 0 ? ActualWidth : Width;
         int maxCols = width >= 1520 ? 4 : (width >= 1120 ? 3 : (width >= 760 ? 2 : 1));
         _fansGrid.Columns = count <= 0 ? 1 : Math.Min(count, maxCols);
+
+        if (count == 1)
+        {
+            _fansGrid.MaxWidth = 560;
+            _fansGrid.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+        else
+        {
+            _fansGrid.MaxWidth = double.PositiveInfinity;
+            _fansGrid.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)

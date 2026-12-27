@@ -1,6 +1,9 @@
+using System.Management;
+using System.Text;
 using FanCore.Core.Models;
 using FanCore.Core.Services;
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.PawnIo;
 
 namespace FanCore.App.Services;
 
@@ -10,12 +13,20 @@ public sealed class LibreHardwareService : IHardwareMonitorService
     private Dictionary<string, IControl> _controls = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _sync = new();
     private DateTimeOffset _lastStorageUpdate = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastWmiFallbackUpdate = DateTimeOffset.MinValue;
     private readonly List<TempReading> _cachedStorageTemps = new();
     private double? _cachedNvmeTempC;
+    private double? _cachedWmiRamSpeedMHz;
+    private double? _cachedWmiCpuClockGHz;
+    private double? _cachedAcpiTempC;
+    private string _systemModel = string.Empty;
+    private string _boardModel = string.Empty;
+    private bool _isKnownOemWorkstation;
     private bool _disposed;
 
     public bool IsSimulated => false;
     public string StatusMessage { get; private set; } = "LIVE HARDWARE";
+    public string? WarningMessage { get; private set; }
 
     public LibreHardwareService()
     {
@@ -25,29 +36,244 @@ public sealed class LibreHardwareService : IHardwareMonitorService
             IsGpuEnabled = true,
             IsMemoryEnabled = true,
             IsMotherboardEnabled = true,
-            IsControllerEnabled = false,
+            IsControllerEnabled = true,
+            IsPsuEnabled = true,
             IsStorageEnabled = true
         };
 
+        QuerySystemIdentity();
         _computer.Open();
         UpdateHardware(_computer, includeStorage: true);
         _lastStorageUpdate = DateTimeOffset.Now;
+        RefreshWmiFallbacks(force: true);
         RefreshStatusMessage();
+    }
+
+    private void QuerySystemIdentity()
+    {
+        try
+        {
+            using var csSearcher = new ManagementObjectSearcher("SELECT Manufacturer, Model FROM Win32_ComputerSystem");
+            foreach (ManagementObject obj in csSearcher.Get())
+            {
+                var mfg = obj["Manufacturer"]?.ToString()?.Trim() ?? string.Empty;
+                var model = obj["Model"]?.ToString()?.Trim() ?? string.Empty;
+                _systemModel = $"{mfg} {model}".Trim();
+                break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WMI ComputerSystem query failed: {ex.Message}");
+        }
+
+        try
+        {
+            using var bbSearcher = new ManagementObjectSearcher("SELECT Manufacturer, Product FROM Win32_BaseBoard");
+            foreach (ManagementObject obj in bbSearcher.Get())
+            {
+                var mfg = obj["Manufacturer"]?.ToString()?.Trim() ?? string.Empty;
+                var product = obj["Product"]?.ToString()?.Trim() ?? string.Empty;
+                _boardModel = $"{mfg} {product}".Trim();
+                break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WMI BaseBoard query failed: {ex.Message}");
+        }
+
+        var combined = $"{_systemModel} {_boardModel}";
+        _isKnownOemWorkstation =
+            combined.Contains("Dell", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("Hewlett", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("HP ", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("ThinkStation", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("Supermicro", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("Fujitsu", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("Precision", StringComparison.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(_systemModel))
+            AppLogger.Info($"System: {_systemModel} | Board: {_boardModel}");
+    }
+
+    private void RefreshWmiFallbacks(bool force)
+    {
+        var now = DateTimeOffset.Now;
+        if (!force && (now - _lastWmiFallbackUpdate).TotalSeconds < 10.0)
+            return;
+        _lastWmiFallbackUpdate = now;
+
+        // RAM Speed fallback (often missing in LHM on Xeon / workstation DDR4 ECC platforms)
+        if (!_cachedWmiRamSpeedMHz.HasValue)
+        {
+            try
+            {
+                using var memSearcher = new ManagementObjectSearcher("SELECT ConfiguredClockSpeed, Speed FROM Win32_PhysicalMemory");
+                var speeds = new List<double>();
+                foreach (ManagementObject obj in memSearcher.Get())
+                {
+                    if (double.TryParse(obj["ConfiguredClockSpeed"]?.ToString(), out var cfg) && cfg > 0)
+                        speeds.Add(cfg);
+                    else if (double.TryParse(obj["Speed"]?.ToString(), out var spd) && spd > 0)
+                        speeds.Add(spd);
+                }
+                if (speeds.Count > 0)
+                    _cachedWmiRamSpeedMHz = Math.Round(speeds.Max(), 0);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"WMI RAM speed query failed: {ex.Message}");
+            }
+        }
+
+        // CPU Clock fallback (works without PawnIO/MSR driver!)
+        try
+        {
+            using var cpuSearcher = new ManagementObjectSearcher("SELECT CurrentClockSpeed, MaxClockSpeed FROM Win32_Processor");
+            var clocks = new List<double>();
+            foreach (ManagementObject obj in cpuSearcher.Get())
+            {
+                if (double.TryParse(obj["CurrentClockSpeed"]?.ToString(), out var cur) && cur > 0)
+                    clocks.Add(cur);
+                else if (double.TryParse(obj["MaxClockSpeed"]?.ToString(), out var max) && max > 0)
+                    clocks.Add(max);
+            }
+            if (clocks.Count > 0)
+                _cachedWmiCpuClockGHz = Math.Round(clocks.Average() / 1000.0, 2);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"WMI CPU clock query failed: {ex.Message}");
+        }
+
+        // ACPI thermal zone fallback (sometimes exposed by Dell/HP/Lenovo/BIOS even without PawnIO)
+        try
+        {
+            using var acpiSearcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+            double? maxC = null;
+            foreach (ManagementObject obj in acpiSearcher.Get())
+            {
+                if (double.TryParse(obj["CurrentTemperature"]?.ToString(), out var tenthsKelvin) && tenthsKelvin > 2732)
+                {
+                    var celsius = (tenthsKelvin / 10.0) - 273.15;
+                    if (celsius is > 5 and < 120)
+                        maxC = maxC.HasValue ? Math.Max(maxC.Value, celsius) : celsius;
+                }
+            }
+            _cachedAcpiTempC = maxC.HasValue ? Math.Round(maxC.Value, 0) : null;
+        }
+        catch
+        {
+            _cachedAcpiTempC = null;
+        }
     }
 
     private void RefreshStatusMessage()
     {
+        bool pawnInstalled = false;
+        string pawnVer = "N/A";
+        try
+        {
+            pawnInstalled = PawnIo.IsInstalled;
+            pawnVer = PawnIo.Version?.ToString() ?? "N/A";
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"PawnIo status check failed: {ex.Message}");
+        }
+
         var anyCpuTemp = _computer.Hardware
             .Where(h => h.HardwareType == HardwareType.Cpu)
-            .SelectMany(h => h.Sensors)
+            .SelectMany(EnumerateAllSensors)
             .Any(s => s.SensorType == SensorType.Temperature && s.Value.HasValue);
 
-        StatusMessage = anyCpuTemp
-            ? "LIVE HARDWARE"
-            : "LIVE (CPU sensor needs Admin + PawnIO driver)";
+        var anyNonGpuFan = _computer.Hardware
+            .Where(h => h.HardwareType is not HardwareType.GpuNvidia and not HardwareType.GpuAmd and not HardwareType.GpuIntel)
+            .SelectMany(EnumerateAllSensors)
+            .Any(s => (s.SensorType == SensorType.Fan && s.Value is > 0) || s.Control is not null);
 
-        if (!anyCpuTemp)
-            AppLogger.Warn(StatusMessage);
+        AppLogger.Info($"PawnIO installed={pawnInstalled} version={pawnVer} | cpuTemp={anyCpuTemp} | moboFans={anyNonGpuFan}");
+
+        if (!pawnInstalled)
+        {
+            StatusMessage = "LIMITED (PawnIO driver missing)";
+            WarningMessage = "PawnIO driver is not installed — CPU temp/power/VCore and motherboard fans cannot be read.";
+        }
+        else if (!anyCpuTemp && !anyNonGpuFan)
+        {
+            StatusMessage = "LIMITED (No board sensors)";
+            WarningMessage = _isKnownOemWorkstation
+                ? $"PawnIO v{pawnVer} installed, but OEM workstation ({_systemModel}) may use a proprietary EC/BIOS fan controller (or Core Isolation blocks driver)."
+                : $"PawnIO v{pawnVer} installed, but no CPU temp or motherboard fan sensors were reported (check Admin / Core Isolation / Diagnostics).";
+        }
+        else if (!anyNonGpuFan)
+        {
+            StatusMessage = "LIVE (GPU only — no board fans)";
+            WarningMessage = _isKnownOemWorkstation
+                ? $"OEM workstation ({_systemModel}) hides motherboard fan headers behind proprietary BIOS/EC control."
+                : "No motherboard/controller fan headers were detected (check Diagnostics for hardware tree).";
+        }
+        else if (!anyCpuTemp)
+        {
+            StatusMessage = "LIVE (CPU temp unavailable)";
+            WarningMessage = "CPU temperature sensor unavailable — check Admin rights and PawnIO status in Diagnostics.";
+        }
+        else
+        {
+            StatusMessage = "LIVE HARDWARE";
+            WarningMessage = null;
+        }
+
+        if (WarningMessage is not null)
+            AppLogger.Warn(WarningMessage);
+    }
+
+    public string GetDiagnosticsReport()
+    {
+        lock (_sync)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=== FanCore Hardware Diagnostics ===");
+            sb.AppendLine($"Time: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"System: {(string.IsNullOrWhiteSpace(_systemModel) ? "Unknown" : _systemModel)}");
+            sb.AppendLine($"Board: {(string.IsNullOrWhiteSpace(_boardModel) ? "Unknown" : _boardModel)}");
+            sb.AppendLine($"OEM Workstation Hint: {_isKnownOemWorkstation}");
+
+            try
+            {
+                sb.AppendLine($"PawnIO Installed: {PawnIo.IsInstalled}");
+                sb.AppendLine($"PawnIO Version: {PawnIo.Version}");
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine($"PawnIO Check Error: {ex.Message}");
+            }
+
+            sb.AppendLine($"WMI Fallbacks: RAM={_cachedWmiRamSpeedMHz?.ToString() ?? "--"} MHz | CPU={_cachedWmiCpuClockGHz?.ToString() ?? "--"} GHz | ACPI={_cachedAcpiTempC?.ToString() ?? "--"}°C");
+            sb.AppendLine($"Status: {StatusMessage}");
+            if (!string.IsNullOrWhiteSpace(WarningMessage))
+                sb.AppendLine($"Warning: {WarningMessage}");
+            sb.AppendLine();
+            sb.AppendLine("--- Detected Hardware Tree ---");
+
+            foreach (var hw in _computer.Hardware)
+                AppendHardwareTree(sb, hw, indent: 0);
+
+            return sb.ToString();
+        }
+    }
+
+    private static void AppendHardwareTree(StringBuilder sb, IHardware hw, int indent)
+    {
+        var pad = new string(' ', indent * 2);
+        sb.AppendLine($"{pad}[{hw.HardwareType}] {hw.Name} ({hw.Identifier})");
+        foreach (var s in hw.Sensors.Where(x => x.SensorType is SensorType.Fan or SensorType.Control or SensorType.Temperature or SensorType.Power or SensorType.Clock))
+        {
+            sb.AppendLine($"{pad}  - {s.SensorType} #{s.Index} \"{s.Name}\" = {s.Value?.ToString("0.##") ?? "null"} | Ctrl={(s.Control is not null)}");
+        }
+        foreach (var sub in hw.SubHardware)
+            AppendHardwareTree(sb, sub, indent + 1);
     }
 
     public void Rescan()
@@ -64,6 +290,7 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                 _cachedNvmeTempC = null;
                 UpdateHardware(_computer, includeStorage: true);
                 _lastStorageUpdate = DateTimeOffset.Now;
+                RefreshWmiFallbacks(force: true);
                 RefreshStatusMessage();
                 AppLogger.Info("Hardware rescan completed.");
             }
@@ -105,12 +332,11 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                 _cachedNvmeTempC = null;
             }
 
-            // Build into a new dictionary and swap atomically so transient errors never wipe _controls.
             var nextControls = new Dictionary<string, IControl>(StringComparer.OrdinalIgnoreCase);
 
             var gpuFans = new List<FanChannelState>(6);
             var cpuFans = new List<FanChannelState>(2);
-            var caseFans = new List<FanChannelState>(8);
+            var caseFans = new List<FanChannelState>(10);
             int gpuIndex = 0;
 
             foreach (var hw in _computer.Hardware)
@@ -133,7 +359,6 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                         break;
 
                     case HardwareType.Memory:
-                        // IMPORTANT: LHM 0.9.6 exposes both Virtual Memory and physical Total Memory.
                         if (!hw.Name.Contains("Virtual", StringComparison.OrdinalIgnoreCase))
                             ReadRam(hw, snap.Ram);
                         break;
@@ -146,8 +371,28 @@ public sealed class LibreHardwareService : IHardwareMonitorService
                         if (pollStorage || _cachedStorageTemps.Count == 0)
                             ReadStorageTemp(hw, _cachedStorageTemps);
                         break;
+
+                    default:
+                        // Read fan/control/temp sensors from USB controllers, AIO coolers, EmbeddedControllers, PSUs, etc.!
+                        ReadGenericFanDevice(hw, snap.Motherboard, cpuFans, caseFans, nextControls);
+                        break;
                 }
             }
+
+            // Apply lightweight WMI fallbacks when LHM lacks kernel driver access.
+            bool needWmi = !snap.Ram.SpeedMHz.HasValue || !snap.Cpu.ClockGHz.HasValue || !snap.Cpu.TemperatureC.HasValue;
+            if (needWmi)
+            {
+                RefreshWmiFallbacks(force: false);
+                snap.Ram.SpeedMHz ??= _cachedWmiRamSpeedMHz;
+                snap.Cpu.ClockGHz ??= _cachedWmiCpuClockGHz;
+                if (!snap.Motherboard.SystemTempC.HasValue && _cachedAcpiTempC.HasValue)
+                    snap.Motherboard.SystemTempC = _cachedAcpiTempC;
+            }
+
+            // Avoid misleading "0 W" when CPU power sensor is actually blocked without PawnIO.
+            if (snap.Cpu.PowerWatts is 0 && !snap.Cpu.TemperatureC.HasValue)
+                snap.Cpu.PowerWatts = null;
 
             if (_cachedStorageTemps.Count > 0)
             {
@@ -161,10 +406,15 @@ public sealed class LibreHardwareService : IHardwareMonitorService
             }
             snap.Motherboard.NvmeTempC = _cachedNvmeTempC;
 
+            if (!string.IsNullOrWhiteSpace(_boardModel) &&
+                (string.IsNullOrWhiteSpace(snap.Motherboard.Name) || snap.Motherboard.Name == "Motherboard"))
+            {
+                snap.Motherboard.Name = _boardModel;
+            }
+
             if (nextControls.Count > 0 || _controls.Count == 0)
                 _controls = nextControls;
 
-            // Consistent ordering: GPU fans, CPU/Pump fans, Case fans
             snap.Fans.AddRange(gpuFans.OrderBy(f => f.Index));
             snap.Fans.AddRange(cpuFans.OrderBy(f => f.Index));
             snap.Fans.AddRange(caseFans.OrderBy(f => f.Index));
@@ -249,6 +499,23 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         }
     }
 
+    private static IEnumerable<ISensor> EnumerateAllSensors(IHardware hw)
+    {
+        foreach (var s in hw.Sensors)
+            yield return s;
+        foreach (var sub in hw.SubHardware)
+            foreach (var s in EnumerateAllSensors(sub))
+                yield return s;
+    }
+
+    private static IEnumerable<IHardware> EnumerateHardwareRecursive(IHardware hw)
+    {
+        yield return hw;
+        foreach (var sub in hw.SubHardware)
+            foreach (var nested in EnumerateHardwareRecursive(sub))
+                yield return nested;
+    }
+
     private static void ReadGpu(
         IHardware hw,
         GpuSnapshot gpu,
@@ -266,7 +533,9 @@ public sealed class LibreHardwareService : IHardwareMonitorService
         gpu.CoreClockMHz = PickSensor(hw.Sensors, SensorType.Clock, "GPU Core");
         gpu.MemoryClockMHz = PickSensor(hw.Sensors, SensorType.Clock, "GPU Memory");
         gpu.PowerWatts = PickSensor(hw.Sensors, SensorType.Power, "GPU Package")
-                         ?? hw.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Power)?.Value;
+                         ?? PickSensor(hw.Sensors, SensorType.Power, "Board")
+                         ?? PickSensor(hw.Sensors, SensorType.Power, "Power")
+                         ?? hw.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Power && s.Value.HasValue)?.Value;
 
         var volt = PickSensor(hw.Sensors, SensorType.Voltage, "GPU Core")
                    ?? hw.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Voltage)?.Value;
@@ -394,121 +663,161 @@ public sealed class LibreHardwareService : IHardwareMonitorService
     {
         mobo.Name = hw.Name;
         mobo.IsAvailable = true;
-
         var usedExtraNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var sub in hw.SubHardware)
+        // Traverse motherboard itself AND all nested SubHardware recursively.
+        foreach (var node in EnumerateHardwareRecursive(hw))
+            ReadFanAndTempNode(node, "mb", mobo, cpuFans, caseFans, controls, usedExtraNames);
+    }
+
+    private static void ReadGenericFanDevice(
+        IHardware hw,
+        MotherboardSnapshot mobo,
+        List<FanChannelState> cpuFans,
+        List<FanChannelState> caseFans,
+        Dictionary<string, IControl> controls)
+    {
+        var usedExtraNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var prefix = hw.HardwareType.ToString().ToLowerInvariant();
+        foreach (var node in EnumerateHardwareRecursive(hw))
         {
-            mobo.SystemTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "System")
-                                 ?? PickSensor(sub.Sensors, SensorType.Temperature, "Temperature #1")
-                                 ?? sub.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Value is > 0 and < 120)?.Value;
-            mobo.VrmTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "VRM")
-                              ?? PickSensor(sub.Sensors, SensorType.Temperature, "MOS");
-            mobo.ChipsetTempC ??= PickSensor(sub.Sensors, SensorType.Temperature, "Chipset")
-                                  ?? PickSensor(sub.Sensors, SensorType.Temperature, "PCH");
+            if (node.Sensors.Any(s => s.SensorType is SensorType.Fan or SensorType.Control))
+                ReadFanAndTempNode(node, prefix, mobo, cpuFans, caseFans, controls, usedExtraNames);
+        }
+    }
 
-            // Populate extra valid temperatures (up to 4 extra) for visibility.
-            foreach (var tempSensor in sub.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value is > 5 and < 115))
+    private static void ReadFanAndTempNode(
+        IHardware node,
+        string idPrefix,
+        MotherboardSnapshot mobo,
+        List<FanChannelState> cpuFans,
+        List<FanChannelState> caseFans,
+        Dictionary<string, IControl> controls,
+        HashSet<string> usedExtraNames)
+    {
+        mobo.SystemTempC ??= PickSensor(node.Sensors, SensorType.Temperature, "System")
+                             ?? PickSensor(node.Sensors, SensorType.Temperature, "Temperature #1")
+                             ?? node.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Value is > 0 and < 120)?.Value;
+        mobo.VrmTempC ??= PickSensor(node.Sensors, SensorType.Temperature, "VRM")
+                          ?? PickSensor(node.Sensors, SensorType.Temperature, "MOS");
+        mobo.ChipsetTempC ??= PickSensor(node.Sensors, SensorType.Temperature, "Chipset")
+                              ?? PickSensor(node.Sensors, SensorType.Temperature, "PCH");
+
+        foreach (var tempSensor in node.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value is > 5 and < 115))
+        {
+            if (mobo.ExtraTemperatures.Count >= 4) break;
+            var n = tempSensor.Name;
+            if (n.Contains("System", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("Temperature #1", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("VRM", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("MOS", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("Chipset", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("PCH", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (usedExtraNames.Add(n))
             {
-                if (mobo.ExtraTemperatures.Count >= 4) break;
-                var n = tempSensor.Name;
-                if (n.Contains("System", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("Temperature #1", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("VRM", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("MOS", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("Chipset", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("PCH", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (usedExtraNames.Add(n))
+                mobo.ExtraTemperatures.Add(new TempReading
                 {
-                    mobo.ExtraTemperatures.Add(new TempReading
-                    {
-                        Label = n.Replace("Temperature", "TMP", StringComparison.OrdinalIgnoreCase).Trim(),
-                        ValueC = Math.Round(tempSensor.Value!.Value, 0)
-                    });
-                }
-            }
-
-            var rpmSensors = sub.Sensors
-                .Where(s => s.SensorType == SensorType.Fan)
-                .OrderBy(s => s.Index)
-                .ToList();
-            var ctrlSensors = sub.Sensors
-                .Where(s => s.SensorType == SensorType.Control)
-                .OrderBy(s => s.Index)
-                .ToList();
-            var ctrlByIndex = ctrlSensors
-                .GroupBy(s => s.Index)
-                .ToDictionary(g => g.Key, g => g.First());
-            var matchedControls = new HashSet<ISensor>();
-
-            for (int i = 0; i < rpmSensors.Count; i++)
-            {
-                var rpm = rpmSensors[i];
-                ISensor? ctrl = null;
-
-                // 1) Exact index match
-                if (ctrlByIndex.TryGetValue(rpm.Index, out var idxMatch) && !matchedControls.Contains(idxMatch))
-                {
-                    ctrl = idxMatch;
-                }
-                // 2) Name similarity match (e.g., "Fan #1" <-> "Fan Control #1")
-                if (ctrl is null)
-                {
-                    var normalizedRpm = rpm.Name.Replace(" ", "", StringComparison.OrdinalIgnoreCase);
-                    ctrl = ctrlSensors.FirstOrDefault(c =>
-                        !matchedControls.Contains(c) &&
-                        c.Name.Replace("Control", "", StringComparison.OrdinalIgnoreCase)
-                              .Replace(" ", "", StringComparison.OrdinalIgnoreCase)
-                              .Equals(normalizedRpm, StringComparison.OrdinalIgnoreCase));
-                }
-                // 3) Positional fallback when sensor counts match
-                if (ctrl is null && rpmSensors.Count == ctrlSensors.Count && i < ctrlSensors.Count && !matchedControls.Contains(ctrlSensors[i]))
-                {
-                    ctrl = ctrlSensors[i];
-                }
-
-                if (ctrl is not null)
-                    matchedControls.Add(ctrl);
-
-                var hasCtrl = ctrl?.Control is not null;
-                var hasRpmVal = rpm.Value.HasValue && rpm.Value.Value > 0;
-
-                // Skip completely dead headers with null RPM and no control interface.
-                if (!hasRpmVal && !hasCtrl && rpm.Value is null) continue;
-
-                var category = ClassifyFan(rpm.Name);
-                var safeId = $"mb-{sub.Identifier}-{rpm.Index}".Replace('/', '_');
-
-                if (hasCtrl)
-                    controls[safeId] = ctrl!.Control!;
-
-                var state = new FanChannelState
-                {
-                    Id = safeId,
-                    Name = rpm.Name,
-                    ShortLabel = category switch
-                    {
-                        FanCategory.Cpu => "CPU",
-                        FanCategory.Pump => "PUMP",
-                        _ => $"SYS {rpm.Index}"
-                    },
-                    Category = category,
-                    Index = rpm.Index,
-                    IsAvailable = hasRpmVal || hasCtrl,
-                    IsControllable = hasCtrl,
-                    HasRpmSensor = true,
-                    HasControlInterface = hasCtrl,
-                    Rpm = rpm.Value,
-                    Percent = ctrl?.Value
-                };
-
-                if (category is FanCategory.Cpu or FanCategory.Pump)
-                    cpuFans.Add(state);
-                else
-                    caseFans.Add(state);
+                    Label = n.Replace("Temperature", "TMP", StringComparison.OrdinalIgnoreCase).Trim(),
+                    ValueC = Math.Round(tempSensor.Value!.Value, 0)
+                });
             }
         }
+
+        var rpmSensors = node.Sensors
+            .Where(s => s.SensorType == SensorType.Fan)
+            .OrderBy(s => s.Index)
+            .ToList();
+        var ctrlSensors = node.Sensors
+            .Where(s => s.SensorType == SensorType.Control)
+            .OrderBy(s => s.Index)
+            .ToList();
+        var ctrlByIndex = ctrlSensors
+            .GroupBy(s => s.Index)
+            .ToDictionary(g => g.Key, g => g.First());
+        var matchedControls = new HashSet<ISensor>();
+
+        for (int i = 0; i < rpmSensors.Count; i++)
+        {
+            var rpm = rpmSensors[i];
+            ISensor? ctrl = null;
+
+            if (ctrlByIndex.TryGetValue(rpm.Index, out var idxMatch) && !matchedControls.Contains(idxMatch))
+                ctrl = idxMatch;
+
+            if (ctrl is null)
+            {
+                var normalizedRpm = rpm.Name.Replace(" ", "", StringComparison.OrdinalIgnoreCase);
+                ctrl = ctrlSensors.FirstOrDefault(c =>
+                    !matchedControls.Contains(c) &&
+                    c.Name.Replace("Control", "", StringComparison.OrdinalIgnoreCase)
+                          .Replace(" ", "", StringComparison.OrdinalIgnoreCase)
+                          .Equals(normalizedRpm, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (ctrl is null && rpmSensors.Count == ctrlSensors.Count && i < ctrlSensors.Count && !matchedControls.Contains(ctrlSensors[i]))
+                ctrl = ctrlSensors[i];
+
+            if (ctrl is not null)
+                matchedControls.Add(ctrl);
+
+            AddFanChannel(node, idPrefix, rpm, ctrl, cpuFans, caseFans, controls);
+        }
+
+        // Also include Control-only fan headers (PWM splitters, pumps, or OEM headers without tach wire!)
+        foreach (var ctrl in ctrlSensors.Where(c => !matchedControls.Contains(c) && c.Control is not null))
+        {
+            AddFanChannel(node, idPrefix, rpm: null, ctrl, cpuFans, caseFans, controls);
+        }
+    }
+
+    private static void AddFanChannel(
+        IHardware node,
+        string idPrefix,
+        ISensor? rpm,
+        ISensor? ctrl,
+        List<FanChannelState> cpuFans,
+        List<FanChannelState> caseFans,
+        Dictionary<string, IControl> controls)
+    {
+        var hasCtrl = ctrl?.Control is not null;
+        var hasRpmVal = rpm?.Value is > 0;
+        if (!hasRpmVal && !hasCtrl && rpm?.Value is null) return;
+
+        var rawName = rpm?.Name ?? ctrl?.Name ?? $"Fan #{(rpm ?? ctrl)!.Index}";
+        var idx = (rpm ?? ctrl)!.Index;
+        var category = ClassifyFan(rawName);
+        var safeId = $"{idPrefix}-{node.Identifier}-{idx}{(rpm is null ? "-ctrl" : "")}".Replace('/', '_');
+
+        if (hasCtrl)
+            controls[safeId] = ctrl!.Control!;
+
+        var shortLabel = category switch
+        {
+            FanCategory.Cpu => "CPU",
+            FanCategory.Pump => "PUMP",
+            _ => idPrefix == "mb" ? $"SYS {idx}" : $"{node.HardwareType.ToString()[..Math.Min(3, node.HardwareType.ToString().Length)].ToUpperInvariant()} {idx}"
+        };
+
+        var state = new FanChannelState
+        {
+            Id = safeId,
+            Name = $"{rawName} ({node.Name})",
+            ShortLabel = shortLabel,
+            Category = category,
+            Index = idx,
+            IsAvailable = hasRpmVal || hasCtrl,
+            IsControllable = hasCtrl,
+            HasRpmSensor = rpm is not null,
+            HasControlInterface = hasCtrl,
+            Rpm = rpm?.Value,
+            Percent = ctrl?.Value
+        };
+
+        if (category is FanCategory.Cpu or FanCategory.Pump)
+            cpuFans.Add(state);
+        else
+            caseFans.Add(state);
     }
 
     private static void ReadStorageTemp(IHardware hw, List<TempReading> storageTemps)
@@ -527,7 +836,9 @@ public sealed class LibreHardwareService : IHardwareMonitorService
 
     private static FanCategory ClassifyFan(string name)
     {
-        if (name.Contains("PUMP", StringComparison.OrdinalIgnoreCase) || name.Contains("AIO", StringComparison.OrdinalIgnoreCase))
+        if (name.Contains("PUMP", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("AIO", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("W_PUMP", StringComparison.OrdinalIgnoreCase))
             return FanCategory.Pump;
         if (name.Contains("CPU", StringComparison.OrdinalIgnoreCase))
             return FanCategory.Cpu;
@@ -550,9 +861,14 @@ public sealed class LibreHardwareService : IHardwareMonitorService
             if (hw.HardwareType == HardwareType.Storage && !includeStorage)
                 continue;
 
-            hw.Update();
-            foreach (var sub in hw.SubHardware)
-                sub.Update();
+            UpdateRecursive(hw);
         }
+    }
+
+    private static void UpdateRecursive(IHardware hw)
+    {
+        hw.Update();
+        foreach (var sub in hw.SubHardware)
+            UpdateRecursive(sub);
     }
 }

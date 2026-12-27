@@ -85,6 +85,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     // UI state
     private string _statusMessage = "READY";
+    private string? _driverWarning;
     private bool _isSimulated;
     private bool _isFailSafeActive;
     private int _activeProfileSlot = 1;
@@ -255,6 +256,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public double GpuFan3Rpm { get => _gpuFan3Rpm; set => SetProperty(ref _gpuFan3Rpm, value); }
 
     public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
+    public string? DriverWarning
+    {
+        get => _driverWarning;
+        private set
+        {
+            if (SetProperty(ref _driverWarning, value))
+                OnPropertyChanged(nameof(HasDriverWarning));
+        }
+    }
+    public bool HasDriverWarning => !string.IsNullOrWhiteSpace(_driverWarning);
     public bool IsSimulated { get => _isSimulated; set => SetProperty(ref _isSimulated, value); }
     public bool IsFailSafeActive { get => _isFailSafeActive; set => SetProperty(ref _isFailSafeActive, value); }
     public bool HasUnsavedChanges { get => _hasUnsavedChanges; set => SetProperty(ref _hasUnsavedChanges, value); }
@@ -553,6 +564,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand ImportSettingsCommand { get; }
     public ICommand ResetAllSettingsCommand { get; }
     public ICommand OpenLogCommand { get; }
+    public ICommand ShowDiagnosticsCommand { get; }
+    public ICommand OpenPawnIoPageCommand { get; }
     public ICommand UnhideFanCommand { get; }
     public ICommand UnhideAllFansCommand { get; }
     public ICommand BeginProfileRenameCommand { get; }
@@ -581,6 +594,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _autoMaxSpeed = Math.Round(_settings.TurboSpeedPercent, 0);
         _isSimulated = _hardware.IsSimulated;
         _statusMessage = _hardware.StatusMessage;
+        _driverWarning = _hardware.WarningMessage;
         _isStartupEnabled = StartupManager.IsEnabled();
         _settings.StartWithWindows = _isStartupEnabled;
 
@@ -613,6 +627,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ImportSettingsCommand = new RelayCommand(ImportSettings);
         ResetAllSettingsCommand = new RelayCommand(ResetAllSettings);
         OpenLogCommand = new RelayCommand(OpenLogFile);
+        ShowDiagnosticsCommand = new RelayCommand(ShowDiagnosticsReport);
+        OpenPawnIoPageCommand = new RelayCommand(OpenPawnIoPage);
         UnhideFanCommand = new RelayCommand(param =>
         {
             if (param is string fanId) SetFanHidden(fanId, false);
@@ -913,9 +929,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         HandleProfileMutation();
 
         var hasCpu = targets.Any(f => f.EffectiveCategory is FanCategory.Cpu or FanCategory.Pump);
+        var hasMoboHeaders = AllFans.Any(f => f.IsMotherboardFan && f.IsEffectivelyPresent);
         var names = targets.Count > 0 ? string.Join(", ", targets.Select(f => f.DisplayLabel)) : "NONE";
         var label = preset == SmartPreset.Turbo ? $"TURBO {_settings.TurboSpeedPercent:0}%" : preset.ToString().ToUpperInvariant();
-        var hint = hasCpu || targets.Count == 0 ? "" : " · Set CPU role on header";
+        var hint = hasCpu || targets.Count == 0 || !hasMoboHeaders ? "" : " · Set CPU role on header";
         StatusMessage = $"{label} → {names}{hint}";
     }
 
@@ -1202,6 +1219,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _lastSentControl.Clear();
                 ApplySnapshot(snap, DateTimeOffset.Now, 1.0);
                 LoadProfile(ActiveProfileSlot, saveSelection: false);
+                DriverWarning = _hardware.WarningMessage;
                 StatusMessage = _hardware.StatusMessage;
             });
         });
@@ -1286,6 +1304,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             StatusMessage = $"LOG ERROR: {ex.Message}";
+        }
+    }
+
+    private void ShowDiagnosticsReport()
+    {
+        try
+        {
+            var report = _hardware.GetDiagnosticsReport();
+            var dir = Path.GetDirectoryName(AppLogger.LogFilePath)!;
+            Directory.CreateDirectory(dir);
+            var diagPath = Path.Combine(dir, "diagnostics.txt");
+            File.WriteAllText(diagPath, report);
+            try { Clipboard.SetText(report); } catch { }
+            Process.Start(new ProcessStartInfo(diagPath) { UseShellExecute = true });
+            StatusMessage = "DIAGNOSTICS SAVED & COPIED";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"DIAG ERROR: {ex.Message}";
+        }
+    }
+
+    private void OpenPawnIoPage()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://pawnio.eu/") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"OPEN LINK ERROR: {ex.Message}";
         }
     }
 

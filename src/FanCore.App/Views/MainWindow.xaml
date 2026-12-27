@@ -146,11 +146,50 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
+                <!-- PERSISTENT DRIVER / OEM WORKSTATION WARNING BANNER -->
+                <Border Grid.Row="0"
+                        Margin="0,0,0,10"
+                        Padding="10,7"
+                        CornerRadius="4"
+                        BorderThickness="1"
+                        BorderBrush="{StaticResource WarnBrush}"
+                        Background="#FFFBEB"
+                        FlowDirection="LeftToRight"
+                        Visibility="{Binding HasDriverWarning, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="{StaticResource IconShield}" Width="14" Height="14"
+                                  Stroke="{StaticResource WarnBrush}" StrokeThickness="1.7" Stretch="Uniform" Margin="0,0,8,0" />
+                            <TextBlock Text="{Binding DriverWarning}"
+                                       FontSize="10.5" FontWeight="SemiBold" Foreground="#92400E"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <Button Style="{StaticResource FlatButton}" Content="GET PAWNIO"
+                                    Command="{Binding OpenPawnIoPageCommand}"
+                                    Padding="8,3" FontSize="9.5" Margin="0,0,5,0"
+                                    ToolTip="Open official PawnIO driver download page (https://pawnio.eu/)" />
+                            <Button Style="{StaticResource FlatButton}" Content="DIAGNOSTICS"
+                                    Command="{Binding ShowDiagnosticsCommand}"
+                                    Padding="8,3" FontSize="9.5" Margin="0,0,5,0"
+                                    ToolTip="Save &amp; open detailed hardware/PawnIO/WMI report (also copied to clipboard)" />
+                            <Button Style="{StaticResource FlatButton}" Content="{Binding LblRescan}"
+                                    Command="{Binding RescanHardwareCommand}"
+                                    Padding="8,3" FontSize="9.5" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
                 <!-- ROW 1: SIDE-BY-SIDE HARDWARE TELEMETRY (GPU | CPU | RAM | BOARD) -->
-                <Grid Grid.Row="0" Margin="0,0,0,12" FlowDirection="LeftToRight">
+                <Grid Grid.Row="1" Margin="0,0,0,12" FlowDirection="LeftToRight">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.45*" />
                         <ColumnDefinition Width="10" />
@@ -446,19 +485,20 @@
                 </Grid>
 
                 <!-- Empty state when all fans hidden or off -->
-                <Border Grid.Row="1" Style="{StaticResource FlatCard}" Padding="24"
+                <Border Grid.Row="2" Style="{StaticResource FlatCard}" Padding="24"
                         Visibility="{Binding HasNoVisibleFans, Converter={StaticResource BoolToVis}}">
                     <StackPanel HorizontalAlignment="Center">
                         <TextBlock Text="No active fans detected or all fans are hidden." FontSize="12" Foreground="{StaticResource InkSecondaryBrush}" HorizontalAlignment="Center" Margin="0,0,0,8" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                             <Button Style="{StaticResource FlatButton}" Content="{Binding LblRescan}" Command="{Binding RescanHardwareCommand}" Margin="0,0,6,0" />
+                            <Button Style="{StaticResource FlatButton}" Content="DIAGNOSTICS" Command="{Binding ShowDiagnosticsCommand}" Margin="0,0,6,0" />
                             <Button Style="{StaticResource FlatButton}" Content="SHOW ALL" Command="{Binding UnhideAllFansCommand}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
                 <!-- ROW 2: RESPONSIVE FAN CARDS -->
-                <ItemsControl Grid.Row="1" ItemsSource="{Binding VisibleFans}" FlowDirection="LeftToRight">
+                <ItemsControl Grid.Row="2" ItemsSource="{Binding VisibleFans}" FlowDirection="LeftToRight">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <UniformGrid Columns="3" Loaded="OnFansGridLoaded" />
@@ -476,9 +516,14 @@
 
                                     <!-- Fan Header with Inline Rename + Manual Hide -->
                                     <Grid Grid.Row="0" Margin="0,0,0,6">
-                                        <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="0,0,8,0">
                                             <!-- Normal label + rename button -->
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                         Visibility="{Binding IsRenaming, Converter={StaticResource InvBoolToVis}}">
                                                 <TextBlock Text="{Binding DisplayLabel}" Style="{StaticResource SectionLabel}" FontSize="11.5" MaxWidth="140" TextTrimming="CharacterEllipsis" />
                                                 <Button Style="{StaticResource FlatIconGhostButton}" Command="{Binding BeginRenameCommand}" Margin="3,0,0,0" ToolTip="Rename fan">
@@ -492,7 +537,7 @@
                                             </StackPanel>
 
                                             <!-- Inline rename TextBox -->
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                         Visibility="{Binding IsRenaming, Converter={StaticResource BoolToVis}}">
                                                 <TextBox Text="{Binding RenameDraft, UpdateSourceTrigger=PropertyChanged}"
                                                          Width="120" FontSize="11" Padding="4,1"
@@ -508,10 +553,11 @@
                                                 </Button>
                                             </StackPanel>
 
-                                            <TextBlock Text="{Binding Name}" FontSize="9" Foreground="{StaticResource InkMutedBrush}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" MaxWidth="190" />
+                                            <TextBlock Text="{Binding Name}" FontSize="9" Foreground="{StaticResource InkMutedBrush}" Margin="0,1,0,0"
+                                                       HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" MaxWidth="220" />
                                         </StackPanel>
 
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <Button Style="{StaticResource FlatButton}" Content="TEST" Padding="6,2" Margin="0,0,3,0" FontSize="9"
                                                     Command="{Binding TestPulseCommand}" IsEnabled="{Binding CanEdit}"
                                                     ToolTip="Pulse this fan at Turbo speed for 3.5s to identify it physically" />
